@@ -2,6 +2,9 @@
 // section (80C, 80D, rent…) added up per financial year, with how much room
 // is left under each limit. A summary to hand your CA, not tax advice.
 import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useLife } from "../lib/useLife";
+import { channelMoney } from "../lib/channel";
 import { Receipt, ChevronLeft, ChevronRight, Download } from "lucide-react";
 import { useLedger } from "../lib/useLedger";
 import { financialYear, taxSummary } from "../lib/money";
@@ -14,6 +17,8 @@ export default function TaxPage() {
   const { data, today, loaded } = useLedger();
   const [offset, setOffset] = useState(0);
   const fy = financialYear(today, offset);
+  const life = useLife(["chan_money"]);
+  const channel = life.loaded && life.of("chan_money").length ? channelMoney(life.of("chan_money"), fy) : null;
   const sum = useMemo(() => (data ? taxSummary(data.expenses, fy) : null), [data, fy.start]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!loaded || !sum) return <Loading />;
 
@@ -37,6 +42,13 @@ export default function TaxPage() {
         <button type="button" className="icon-btn" aria-label="Next year" disabled={offset >= 0} onClick={() => setOffset(offset + 1)}><ChevronRight size={18} /></button>
       </div>
 
+      {channel && channel.count > 0 && (
+        <Link href="/review-studio" className="card" style={{ display: "block", borderRadius: 16, padding: 16, marginBottom: 14, textDecoration: "none", color: "inherit" }}>
+          <div style={{ fontSize: 14, fontWeight: 600 }}>📸 Instagram channel ({fy.label})</div>
+          <div style={{ fontSize: 13, color: "var(--text-2)" }}>Income {fmt(channel.income)} · costs {fmt(channel.costs)} · profit <b>{fmt(channel.profit)}</b></div>
+          <div style={{ fontSize: 12, color: "var(--muted)" }}>Usually taxable as income from a business or profession; share it with your CA.</div>
+        </Link>
+      )}
       <div className="card" style={{ borderRadius: 16, padding: 16, marginBottom: 14 }}>
         <div style={{ fontSize: 12, color: "var(--muted)" }}>Deductions counted (after limits)</div>
         <div className="lora tabnum" style={{ fontSize: 28, fontWeight: 700 }}>{fmt(sum.total)}</div>

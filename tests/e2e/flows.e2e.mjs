@@ -276,8 +276,8 @@ test("review studio: brand, card, caption, credits, commercial mode, press kit",
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText(/from Alpha PR team/)).toBeVisible();
 
-  await page.getByRole("tab", { name: /Reviews/ }).click();
-  await page.getByRole("button", { name: "New review" }).click();
+  await page.getByRole("tab", { name: /Posts/ }).click();
+  await page.getByRole("button", { name: "New post" }).click();
   await page.getByRole("combobox", { name: "Film" }).fill("Alpha");
   await page.getByRole("radio", { name: /Wait for OTT/ }).click();
   await page.getByLabel("Score").fill("7");
@@ -300,10 +300,41 @@ test("review studio: brand, card, caption, credits, commercial mode, press kit",
   await page.getByRole("tab", { name: /Brand/ }).click();
   await page.getByRole("checkbox", { name: /Commercial mode/ }).check();
   await page.getByRole("button", { name: "Save brand" }).click();
-  await page.getByRole("tab", { name: /Reviews/ }).click();
+  await page.getByRole("tab", { name: /Posts/ }).click();
   await expect(page.getByText(/Commercial mode is on/)).toBeVisible();
   await page.getByRole("button", { name: "Edit Alpha" }).click();
   await expect(page.getByRole("radio", { name: "Poster" })).toBeDisabled();
+  await page.getByRole("button", { name: "Back" }).click();
+
+  // Plan: an idea becomes a top-list post; Business: income shows on the Tax page.
+  await page.getByRole("tab", { name: /Plan/ }).click();
+  await page.getByLabel("New idea").fill("Top 3 comfort films");
+  await page.getByRole("button", { name: "Add", exact: true }).first().click();
+  await page.getByRole("button", { name: "Make it" }).click();
+  await page.getByLabel("Items").fill("Alpha | warm | 9\nBeta\nGamma");
+  await page.getByRole("checkbox", { name: /Paid or sponsored/ }).check();
+  await page.getByLabel("Paid by").fill("SnackCo");
+  await expect(page.getByLabel("Caption text")).toHaveValue(/^#ad · Paid partnership with SnackCo[\s\S]*🏆 Top 3 comfort films[\s\S]*1\. Alpha \(9\/10\) — warm/);
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await page.getByRole("button", { name: "Back" }).click();
+
+  await page.getByRole("tab", { name: /Business/ }).click();
+  await page.getByRole("button", { name: "Add income or cost" }).click();
+  await page.getByLabel("What", { exact: true }).fill("SnackCo post");
+  await page.getByLabel("Amount", { exact: true }).fill("4000");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("SnackCo post")).toBeVisible();
+  await page.goto("/tax");
+  await expect(page.getByText(/profit ₹4,000/)).toBeVisible();
+
+  await page.goto("/review-studio");
+  await page.getByRole("tab", { name: /Community/ }).click();
+  await page.getByLabel("Entries").fill("@ravi nice\n@ravi again\n@priya yes");
+  await expect(page.getByRole("button", { name: "Draw from 2 people" })).toBeVisible();
+  await page.getByRole("button", { name: "Draw from 2 people" }).click();
+  await expect(page.getByRole("status")).toContainText(/@(ravi|priya)/);
+  await page.getByRole("tab", { name: /Stats/ }).click();
+  await expect(page.getByText(/Not connected/)).toBeVisible();
 });
 
 test("language: Telugu labels on the bottom bar and Me", async ({ page }) => {

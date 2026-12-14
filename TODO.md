@@ -76,7 +76,12 @@ Ordered by priority. Tick items off as they're fixed.
 ## Review studio (Dec 2026) — done
 - [x] Card studio, branding, captions (EN/TE), credits, commercial mode, press kit. Tests: `tests/review-cards.test.js`.
 
+## Instagram channel tools (Dec 2026) — done
+- [x] All 23; see README. Tests: `tests/channel.test.js` (Instagram's API faked).
+
 ## Open follow-ups
+- [ ] Instagram connection is tested against a faked API only; try it with a real Business/Creator token.
+- [ ] Posting from the app sends card images through a public, one-hour link (`/api/ig-image`) because Instagram must fetch them.
 - [ ] Review studio: the Telugu caption phrases are templates; a native speaker should check them.
 - [ ] Reels need video; the studio makes still images only.
 - [ ] Buddies and team challenges aren't in backups (they belong to several people).

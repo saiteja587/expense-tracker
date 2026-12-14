@@ -8,6 +8,7 @@ import * as food from "../../lib/food";
 import { LIFE_KINDS } from "../../lib/life";
 import * as movieApis from "../../lib/movieApis";
 import * as freeApis from "../../lib/freeApis";
+import * as ig from "../../lib/instagram";
 import { MOODS, COMPANY, PROVIDER_IDS, pickTonight, tasteMatch, starsOf } from "../../lib/movieLab";
 import { userOttApps } from "../../lib/movieStats";
 import { mapMovie, mapExpense } from "../../lib/ledger";
@@ -409,6 +410,31 @@ export default async function handler(req, res) {
         const friends = Object.values(by).map((f) => ({ name: f.name, ...tasteMatch(f.pairs) })).filter((f) => f.count).sort((a, b) => b.pct - a.pct);
         return res.status(200).json({ sharing, friends });
       }
+      // Instagram connection (owner only: the token is the owner's account).
+      if (type === "ig-status") {
+        if (!ig.igConfigured() || !user.is_owner) return res.status(200).json({ connected: false, configured: ig.igConfigured(), owner: !!user.is_owner });
+        try {
+          const a = await ig.account();
+          return res.status(200).json({ connected: true, username: a.username, followers: a.followers_count, posts: a.media_count });
+        } catch (e) { return res.status(200).json({ connected: false, configured: true, owner: true, error: e.message }); }
+      }
+      // Studio calendar: theatre releases this week in your languages, and
+      // recent films in those languages that have reached streaming.
+      if (type === "ig-calendar") {
+        if (!tmdbApi.hasTmdb()) return res.status(200).json({ releases: [], streaming: [] });
+        const today = localDateParts().iso;
+        const ids = [...new Set((await db.listMovies(uid)).map((m) => m.tmdb_id).filter((x) => x > 0))].slice(0, 30);
+        const counts = {};
+        for (const d of await inBatches(ids, 8, (id) => safe(tmdbApi.movieDetails(id)))) if (tmdbApi.LANG_CODES[d?.language]) counts[d.language] = (counts[d.language] || 0) + 1;
+        const langs = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([l]) => tmdbApi.LANG_CODES[l]);
+        const lists = langs.length ? await Promise.all(langs.map((c) => safe(tmdbApi.newInLanguage(c)))) : [(await safe(tmdbApi.nowShowing()))?.upcoming];
+        const all = [...new Map(lists.flat().filter(Boolean).map((f) => [f.tmdbId, f])).values()];
+        const week = addDaysISO(today, 7);
+        const releases = all.filter((f) => f.releaseDate >= addDaysISO(today, -2) && f.releaseDate <= week).sort((a, b) => a.releaseDate.localeCompare(b.releaseDate)).slice(0, 10);
+        const older = all.filter((f) => f.releaseDate && f.releaseDate <= addDaysISO(today, -21)).slice(0, 10);
+        const streaming = (await inBatches(older, 5, async (f) => { const d = await safe(tmdbApi.movieDetails(f.tmdbId)); return d?.providers?.stream?.length ? { tmdbId: f.tmdbId, title: f.title, on: d.providers.stream.slice(0, 2).map((p) => p.name) } : null; })).filter(Boolean).slice(0, 6);
+        return res.status(200).json({ releases: releases.map((f) => ({ tmdbId: f.tmdbId, title: f.title, releaseDate: f.releaseDate, language: f.language })), streaming });
+      }
       if (type === "film-facts") {
         const facts = await safe(movieApis.filmFacts(String(req.query.title || "").slice(0, 120), String(req.query.year || "").slice(0, 4)));
         return res.status(200).json({ facts: facts || null });
@@ -801,6 +827,43 @@ export default async function handler(req, res) {
           rating: [1, 2, 3, 4, 5].includes(x?.rating) ? x.rating : null, review: String(x?.review || "").slice(0, 280),
         })).filter((x) => x.title);
         return res.status(200).json(await db.importMovieList(uid, { source, kind, exactDates: !!body.exactDates, items }));
+      }
+      if (type === "ig-sync") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const [a, posts, drafts] = await Promise.all([ig.account(), ig.recentPosts(25), db.listLife(uid, ["review_post", "followers"])]);
+        const today = localDateParts().iso;
+        const mapped = drafts.map((x) => ({ id: x.id, kind: x.kind, date: (x.item_date instanceof Date ? x.item_date.toISOString() : String(x.item_date || "")).slice(0, 10), ...(typeof x.data === "string" ? JSON.parse(x.data || "{}") : x.data) }));
+        let updated = 0;
+        for (const { draft, post } of ig.matchPosts(mapped.filter((x) => x.kind === "review_post"), posts)) {
+          const local = new Date(new Date(post.timestamp).getTime() + 5.5 * 3600000).toISOString();
+          const { id, kind, date, ...data } = draft;
+          await db.saveLife(uid, id, { kind, date, data: { ...data, posted: true, igMediaId: post.id, link: post.permalink, postedOn: local.slice(0, 10), postedTime: local.slice(11, 16), likesN: post.likes, comments: post.comments, reach: post.reach, saves: post.saves, shares: post.shares, views: post.views } });
+          updated++;
+        }
+        if (!mapped.some((x) => x.kind === "followers" && x.date === today)) await db.saveLife(uid, null, { kind: "followers", date: today, data: { count: a.followers_count || 0 } });
+        return res.status(200).json({ updated, found: posts.length, followers: a.followers_count, unmatched: posts.length - updated });
+      }
+      if (type === "ig-image") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const data = String(body.data || "").replace(/^data:image\/jpeg;base64,/, "");
+        if (!/^[A-Za-z0-9+/=]+$/.test(data) || data.length > 3_000_000) return err(res, "That image can't be sent");
+        const token = crypto.randomBytes(24).toString("hex");
+        await db.saveIgImage(uid, token, data);
+        const host = req.headers["x-forwarded-host"] || req.headers.host;
+        return res.status(201).json({ token, url: `https://${host}/api/ig-image?t=${token}` });
+      }
+      if (type === "ig-publish") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const tokens = (Array.isArray(body.tokens) ? body.tokens : []).map(String).filter((t) => /^[a-f0-9]{48}$/.test(t)).slice(0, 10);
+        if (!tokens.length) return err(res, "No images to post");
+        const kind = ["feed", "story", "carousel"].includes(body.kind) ? body.kind : "feed";
+        const host = req.headers["x-forwarded-host"] || req.headers.host;
+        try {
+          const r = await ig.publish({ urls: tokens.map((t) => `https://${host}/api/ig-image?t=${t}`), caption: String(body.caption || "").slice(0, 2200), kind });
+          return res.status(200).json(r);
+        } finally {
+          await db.deleteIgImages(uid, tokens);
+        }
       }
       if (type === "nudge-prefs") {
         await db.setUserSetting(uid, "nudge_prefs", JSON.stringify({ morning: !!body.morning, missTwice: !!body.missTwice }));
