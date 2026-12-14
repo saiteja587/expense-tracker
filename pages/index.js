@@ -20,6 +20,8 @@ import { openQuickAdd } from "../components/QuickAddSheet";
 import NeedsYou from "../components/NeedsYou";
 import MoneyAlerts from "../components/MoneyAlerts";
 import LifeAlerts from "../components/LifeAlerts";
+import MotivationToday from "../components/MotivationToday";
+import WhyCard from "../components/WhyCard";
 import CategoryIcon from "../components/CategoryIcon";
 import CountUp from "../components/CountUp";
 import PullToRefresh from "../components/PullToRefresh";
@@ -217,6 +219,8 @@ export default function Home() {
 
         <MoneyAlerts data={data} derived={derived} budget={view.budget} today={today} />
         <LifeAlerts today={today} />
+        {budget.hasMoney && budget.left < 0 && <WhyCard today={today} />}
+        <MotivationToday data={data} derived={derived} today={today} compact />
 
         {/* Insight of the day */}
         {view.insight && (

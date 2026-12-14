@@ -171,7 +171,9 @@ test("movie corner: import, rank, stub, and the settings group", async ({ page }
   await expect(page.getByRole("img", { name: "Ticket for Alpha" })).toBeVisible();
 
   await page.goto("/movies?tab=stats");
-  await expect(page.getByText(/2 in 2026/)).toBeVisible();
+  const heat = page.getByRole("region", { name: "Watch heatmap" });
+  await heat.getByLabel("Year").selectOption("2026");
+  await expect(heat.getByText(/2 in 2026/)).toBeVisible();
   await page.getByRole("button", { name: "Compare a pass" }).click();
   await page.getByLabel("Pass name").fill("Test pass");
   await page.getByLabel("Price a month").fill("400");
@@ -187,6 +189,121 @@ test("movie corner: import, rank, stub, and the settings group", async ({ page }
   await page.goto("/settings");
   await page.getByText("🎬 Movie data sources").click();
   await expect(page.getByText("Wikipedia + Wikidata")).toBeVisible();
+});
+
+test("motivation: tasks, skip jar, rewards, letter, focus, goal date", async ({ page }) => {
+  await page.goto("/motivation");
+  for (const t of ["Gym", "Call home", "Read"]) {
+    await page.getByLabel("New task").fill(t);
+    await page.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: t })).toBeVisible();
+  }
+  await expect(page.getByLabel("New task")).toHaveCount(0); // three at most
+  await page.getByText("Gym", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Gym" })).toBeChecked();
+  await expect(page.getByText("score so far")).toBeVisible();
+
+  await page.getByRole("tab", { name: /Rewards/ }).click();
+  await page.getByRole("button", { name: "I skipped something" }).click();
+  await page.getByLabel("What I skipped").fill("Shoes");
+  await page.getByLabel("Amount skipped").fill("2500");
+  await page.getByRole("button", { name: "Add to jar" }).click();
+  await expect(page.getByText("₹2,500 not yet moved")).toBeVisible();
+  await page.getByRole("button", { name: "Add a reward" }).click();
+  await page.getByLabel("Reward", { exact: true }).fill("Dessert");
+  await page.getByLabel("Coins", { exact: true }).last().fill("2");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Get it · 2" }).click();
+  await expect(page.getByText(/2 spent/)).toBeVisible();
+  await page.reload();
+
+  await page.getByRole("tab", { name: /Progress/ }).click();
+  await page.getByRole("button", { name: "Write a letter" }).click();
+  await page.getByLabel("Letter title").fill("Open me");
+  await page.getByLabel("Letter", { exact: true }).fill("secret words");
+  await page.getByLabel("Open on").fill("2099-01-01");
+  await page.getByRole("button", { name: "Seal it" }).click();
+  await expect(page.getByText(/🔒 Open me/)).toBeVisible();
+  const raw = await page.evaluate(async () => (await fetch("/api/data?type=life&kinds=letter")).text());
+  expect(raw).not.toContain("secret words");
+
+  await page.getByRole("tab", { name: /Focus/ }).click();
+  await page.getByRole("button", { name: /Just start/ }).click();
+  await expect(page.getByRole("timer")).toBeVisible();
+  await page.evaluate(() => { const t = JSON.parse(localStorage.getItem("focus_timer_v1")); localStorage.setItem("focus_timer_v1", JSON.stringify({ ...t, end: Date.now() - 1 })); });
+  await page.goto("/motivation?tab=focus");
+  await expect(page.getByText(/5 minutes this week/)).toBeVisible();
+
+  await page.getByRole("tab", { name: /Together/ }).click();
+  await page.getByRole("button", { name: "Make a promise" }).click();
+  await page.getByLabel("Promise", { exact: true }).fill("Run on Sunday");
+  await page.getByLabel("Promise to").fill("Ravi");
+  await page.getByLabel("By", { exact: true }).fill("2099-01-01");
+  await page.getByRole("button", { name: "Promise", exact: true }).click();
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "I missed it" }).click();
+  await expect(page.getByText(/❌ Run on Sunday/)).toBeVisible();
+  await page.goto("/ious");
+  await expect(page.getByText("Ravi").first()).toBeVisible();
+
+  await page.goto("/habits");
+  await page.getByRole("button", { name: "Edit habit" }).first().click();
+  await page.getByPlaceholder(/Walk to the gate/).fill("One minute");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/streak freeze/)).toBeVisible();
+  await page.goto("/wishlist");
+  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByPlaceholder(/Noise-cancelling/).fill("Headphones");
+  await page.getByLabel("Unlock by doing").selectOption({ index: 1 });
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/🔒 \d+ of 10/)).toBeVisible();
+});
+
+test("review studio: brand, card, caption, credits, commercial mode, press kit", async ({ page }) => {
+  await page.goto("/review-studio");
+  await page.getByRole("tab", { name: /Brand/ }).click();
+  await page.getByLabel("Instagram handle").fill("tejareviews");
+  await page.getByRole("button", { name: "Save brand" }).click();
+  await expect(page.getByText("Brand saved")).toBeVisible();
+
+  await page.getByRole("tab", { name: /Press kit/ }).click();
+  await page.getByRole("button", { name: "Add an image" }).click();
+  await page.getByLabel("Film").fill("Alpha");
+  await page.locator('input[type="file"]').setInputFiles({ name: "p.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled(); // who gave permission is required
+  await page.getByLabel("Permission from").fill("Alpha PR team");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText(/from Alpha PR team/)).toBeVisible();
+
+  await page.getByRole("tab", { name: /Reviews/ }).click();
+  await page.getByRole("button", { name: "New review" }).click();
+  await page.getByRole("combobox", { name: "Film" }).fill("Alpha");
+  await page.getByRole("radio", { name: /Wait for OTT/ }).click();
+  await page.getByLabel("Score").fill("7");
+  await page.getByLabel("What works").fill("Music\nLead pair");
+  await page.getByRole("radio", { name: /Carousel/ }).click();
+  await expect(page.getByRole("img", { name: /Card 1 of 3/ })).toBeVisible();
+  await expect(page.getByLabel("Caption text")).toHaveValue(/⏳ Alpha: you can wait for OTT\.[\s\S]*• Lead pair[\s\S]*#OTTRelease/);
+  await page.getByRole("radio", { name: "తెలుగు" }).click();
+  await expect(page.getByLabel("Caption text")).toHaveValue(/OTT వరకు ఆగొచ్చు/);
+
+  await page.getByRole("radio", { name: "Press kit image" }).click();
+  await page.getByLabel("Press image").selectOption({ label: "Alpha · from Alpha PR team" });
+  await expect(page.getByText("Credit on the card: Image courtesy Alpha PR team")).toBeVisible();
+  await page.getByRole("button", { name: "Save draft" }).click();
+  await expect(page.getByText("Draft saved")).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByText("1 drafts", { exact: false })).toBeVisible();
+
+  // Commercial mode turns the poster style off.
+  await page.getByRole("tab", { name: /Brand/ }).click();
+  await page.getByRole("checkbox", { name: /Commercial mode/ }).check();
+  await page.getByRole("button", { name: "Save brand" }).click();
+  await page.getByRole("tab", { name: /Reviews/ }).click();
+  await expect(page.getByText(/Commercial mode is on/)).toBeVisible();
+  await page.getByRole("button", { name: "Edit Alpha" }).click();
+  await expect(page.getByRole("radio", { name: "Poster" })).toBeDisabled();
 });
 
 test("language: Telugu labels on the bottom bar and Me", async ({ page }) => {

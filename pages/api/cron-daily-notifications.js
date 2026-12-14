@@ -1,4 +1,4 @@
-import { listUsers, listMovies, listRecurring, listExpenses, listChallengeDays, saveBackup, getBillsPaid, listWatchlist, updateWatchlistMeta, listFollows, setFollowNotified, getUserSetting, setUserSetting } from "../../lib/db";
+import { listUsers, listMovies, listRecurring, listExpenses, listChallengeDays, saveBackup, getBillsPaid, listWatchlist, updateWatchlistMeta, listFollows, setFollowNotified, getUserSetting, setUserSetting, listLife, buddiesToNotify, markBuddyNotified, listUsers as allUsers } from "../../lib/db";
 import { hasTmdb, movieDetails, personMovies, freshReleases, newInLanguage, nowShowing, LANG_CODES } from "../../lib/tmdb";
 import { ottKey, userOttApps, SERVICE_NAMES } from "../../lib/movieStats";
 import { mapExpense, mapMovie } from "../../lib/ledger";
@@ -6,6 +6,7 @@ import { mapAccount, mapTransfer, cardCycle, isCard } from "../../lib/money";
 import { listAccounts, listTransfers, listLifeForReminders, markLifeNotified } from "../../lib/db";
 import { mapLife, dueStatus, warrantyEnds, nextOccurrence, vehicleStats, REMIND_RENEWAL, REMIND_WARRANTY } from "../../lib/life";
 import { choreNext, medicineDay, pointsExpiring, feeWaiver, taxNudge } from "../../lib/lifePlus";
+import { morningNote } from "../../lib/motivation";
 import { buildExport } from "./data";
 import { sendToUser } from "../../lib/push";
 import { isAuthorizedCron, rejectCron } from "../../lib/cronAuth";
@@ -140,6 +141,12 @@ async function runForUser(uid, local) {
       console.error("[cron-daily] life reminders failed:", e);
     }
 
+    try {
+      sentItems.push(...(await motivationNotes(uid, today, sendToAllDevices)));
+    } catch (e) {
+      console.error(`[cron-daily] motivation notes for user ${uid} failed:`, e);
+    }
+
     const movies = await listMovies(uid);
     const yesterday = addDaysISO(today, -1);
     for (const m of movies) {
@@ -261,6 +268,38 @@ async function runForUser(uid, local) {
     }
 
     return sentItems;
+}
+
+// Letters that open today, the morning note (if switched on), and buddies
+// told when a shared habit has been missed two days running.
+export async function motivationNotes(uid, today, send) {
+  const out = [];
+  const items = (await listLife(uid, ["letter", "habit", "habit_log", "goal", "why", "skip"])).map(mapLife);
+  const of = (k) => items.filter((x) => x.kind === k);
+  for (const l of of("letter").filter((x) => x.date === today)) {
+    await send({ title: "💌 A letter from past you", body: l.title || "You wrote this to open today.", url: "/motivation?tab=progress" });
+    out.push(`letter:${l.id}`);
+  }
+  const prefs = JSON.parse((await getUserSetting(uid, "nudge_prefs")) || "{}");
+  if (prefs.morning) {
+    const goal = of("goal").filter((g) => !g.done).sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"))[0];
+    const n = morningNote({ goal, habits: of("habit"), habitLogs: of("habit_log"), whys: of("why"), skips: of("skip"), todayIso: today });
+    if (n) { await send({ ...n, url: "/motivation" }); out.push("morning"); }
+  }
+  const y1 = addDaysISO(today, -1), y2 = addDaysISO(today, -2), y3 = addDaysISO(today, -3);
+  for (const b of await buddiesToNotify(uid)) {
+    // Only on the day it becomes two misses, so it's said once.
+    const missed = of("habit").filter((h) => !h.archived && (h.perWeek || 7) >= 6 && b.habits.includes(h.id)).filter((h) => {
+      const d = new Set(of("habit_log").filter((l) => l.refId === h.id).map((l) => l.date));
+      return !d.has(today) && !d.has(y1) && !d.has(y2) && d.has(y3);
+    });
+    if (!missed.length || b.notified === today) continue;
+    const me = (await allUsers()).find((u) => u.id === uid);
+    await sendToUser(b.buddy_id, { title: `🤝 ${me?.name || "Your buddy"} could use a nudge`, body: `Two days without ${missed.map((h) => h.name).join(", ")}. Tap to cheer them on.`, url: "/motivation?tab=together" });
+    await markBuddyNotified(b.id, today);
+    out.push(`buddy:${b.id}`);
+  }
+  return out;
 }
 
 // Fridays: what's new in theatres in the languages you watch most. Only for

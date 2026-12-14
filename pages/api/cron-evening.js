@@ -8,6 +8,7 @@ import { localDateParts } from "../../lib/dates";
 import { mapExpense, mapMovie, mapTopup, movieItems, recurringPending, todayBudget } from "../../lib/ledger";
 import { mapAccount, mapTransfer, mapLoan, mapAsset, mainBalance, accountBalance, unusualSpend, netWorth, isCard } from "../../lib/money";
 import { mapLife, weeklySummary } from "../../lib/life";
+import { atRisk } from "../../lib/motivation";
 import { mfNav } from "../../lib/freeApis";
 import { fmt } from "../../lib/format";
 
@@ -56,6 +57,22 @@ async function runForUser(uid, today) {
     }
     const result = note ? await sendToAllDevices(note) : null;
 
+    // Never miss twice (if switched on): only for habits missed yesterday and
+    // still open tonight.
+    try {
+      const prefs = JSON.parse((await db.getUserSetting(uid, "nudge_prefs")) || "{}");
+      if (prefs.missTwice) {
+        const rows = (await db.listLife(uid, ["habit", "habit_log"])).map(mapLife);
+        const risk = atRisk(rows.filter((x) => x.kind === "habit"), rows.filter((x) => x.kind === "habit_log"), today);
+        if (risk.length) {
+          const h = risk[0];
+          await sendToAllDevices({ title: `🔁 Don't miss ${h.name} twice`, body: h.tiny ? `Just the tiny version: ${h.tiny}` : "Even two minutes counts.", url: "/habits" });
+        }
+      }
+    } catch (e) {
+      console.error("[cron-evening] never-miss-twice failed:", e);
+    }
+
     // Sunday: the week in one line.
     if (new Date(today + "T00:00:00").getDay() === 0) {
       try {
@@ -63,7 +80,7 @@ async function runForUser(uid, today) {
         const sugarDays = {};
         for (const x of days) sugarDays[String(x.day_date instanceof Date ? x.day_date.toISOString() : x.day_date).slice(0, 10)] = x.completed;
         const w = weeklySummary({ items, movies: movieRows.map(mapMovie), sugarDays, habitLogs: habitRows.map(mapLife), todayIso: today });
-        if (w.spent > 0 || w.habits || w.sugarFree) await sendToAllDevices({ title: "📊 Your week", body: w.text, url: "/insights" });
+        if (w.spent > 0 || w.habits || w.sugarFree) await sendToAllDevices({ title: "📊 Your week", body: w.text, url: "/motivation" });
       } catch (e) {
         console.error("[cron-evening] weekly summary failed:", e);
       }
@@ -92,7 +109,7 @@ async function runForUser(uid, today) {
     // Movies from earlier today that haven't been rated yet (booked ahead, or
     // logged without a take): ask while it's fresh. Shows starting by 6 PM
     // are over by now; later shows get asked the next morning.
-    const toRate = movieRows.filter((m) => String(m.watched_date).slice(0, 10) === today && !m.my_take &&
+    const toRate = movieRows.filter((m) => mapMovie(m).date === today && !m.my_take &&
       (!m.watched_time || String(m.watched_time).slice(0, 5) <= "18:00"));
     for (const m of toRate) {
       await sendToAllDevices({ title: `🍿 How was ${m.title}?`, body: "Rate it in ten seconds — and add what you spent on snacks.", url: `/movies?rate=${m.id}` });

@@ -1,7 +1,7 @@
 // "Me": your level and badges, plus every page that isn't a main tab.
 import { useMemo } from "react";
 import Link from "next/link";
-import { Flame, PiggyBank, HandCoins, Search, Settings, Trophy, Wind, ChevronRight, Award, Wallet, Users, Tv, Landmark, TrendingUp, Building2, Plane, Receipt, ListChecks, HeartPulse, Salad, CalendarClock, Bike, Gift, Target, ShoppingBag, Pill, BookOpen, Home as HomeIcon } from "lucide-react";
+import { Flame, PiggyBank, HandCoins, Search, Settings, Trophy, Wind, ChevronRight, Award, Wallet, Users, Tv, Landmark, TrendingUp, Building2, Plane, Receipt, ListChecks, HeartPulse, Salad, CalendarClock, Bike, Gift, Target, ShoppingBag, Pill, BookOpen, Clapperboard, Home as HomeIcon } from "lucide-react";
 import { useLedger } from "../lib/useLedger";
 import { computeBadges, levelFor } from "../lib/achievements";
 import { sugarStreak, loggingStreak } from "../lib/ledger";
@@ -99,6 +99,7 @@ export default function MePage() {
             return accs.length ? `${accs.length - cards} account${accs.length - cards === 1 ? "" : "s"} · ${cards} credit card${cards === 1 ? "" : "s"}` : "Bank, UPI, cash, credit cards and bills";
           })()],
           ["/budget", PiggyBank, "#7C3AED", "Budget & goals", "Limits, savings goal, alerts"],
+          ["/motivation", Trophy, "#C98A2C", "Motivation", "Today's 3, rewards, streak freezes, focus timer"],
           ["/goals", Target, "#2F6F5E", "Goals", "Save, lose weight, build a habit: live progress"],
           ["/networth", TrendingUp, "#2F6F5E", "Net worth", "Accounts, funds (live NAV), loans"],
           ["/loans", Building2, "#5B3A5C", "Loans & EMIs", "Payoff dates and prepayment savings"],
@@ -124,6 +125,7 @@ export default function MePage() {
           ["/people", Gift, "#C98A2C", "People", "Birthdays, gifts, things you lent"],
         ]],
         ["More", [
+          ["/review-studio", Clapperboard, "#C13584", "Review studio", "Instagram cards and captions for your reviews"],
           ["/movie-corner", Trophy, "#8A4B6B", "Movie corner", "Rank films, quiz, ticket stubs, Letterboxd import"],
           ["/shows", Tv, "#4F6FB0", "Shows", "Series you're watching — next episode, where it streams"],
           ["/search", Search, "#3F6E5B", "Search", "Every expense, movie and note"],

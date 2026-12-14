@@ -1,7 +1,7 @@
 import * as db from "../../lib/db";
 import crypto from "crypto";
 import { issueSession, clearSessionCookie, resolveUser, hashPin, verifyPin } from "../../lib/auth";
-import { localDateParts } from "../../lib/dates";
+import { localDateParts, addDaysISO } from "../../lib/dates";
 import * as tmdbApi from "../../lib/tmdb";
 import { sendToUser } from "../../lib/push";
 import * as food from "../../lib/food";
@@ -174,7 +174,15 @@ export default async function handler(req, res) {
       if (type === "life") {
         const kinds = String(req.query.kinds || "").split(",").filter((k) => LIFE_KINDS[k]);
         if (!kinds.length) return err(res, "Say which kinds");
-        return res.status(200).json({ items: await db.listLife(uid, kinds) });
+        const items = await db.listLife(uid, kinds);
+        // A letter to future you stays closed until its day.
+        const today = localDateParts().iso;
+        const day = (v) => (v instanceof Date ? v.toISOString() : String(v || "")).slice(0, 10);
+        return res.status(200).json({ items: items.map((x) => {
+          if (x.kind !== "letter" || day(x.item_date) <= today) return x;
+          const d = typeof x.data === "string" ? JSON.parse(x.data || "{}") : x.data;
+          return { ...x, data: JSON.stringify({ title: d.title }) };
+        }) });
       }
       if (type === "life-photo") return res.status(200).json({ photo: await db.getLifePhoto(uid, parseInt(req.query.id, 10)) });
       // A sealed "ok" that proves which passphrase this person's vault uses.
@@ -400,6 +408,16 @@ export default async function handler(req, res) {
         }
         const friends = Object.values(by).map((f) => ({ name: f.name, ...tasteMatch(f.pairs) })).filter((f) => f.count).sort((a, b) => b.pct - a.pct);
         return res.status(200).json({ sharing, friends });
+      }
+      if (type === "film-facts") {
+        const facts = await safe(movieApis.filmFacts(String(req.query.title || "").slice(0, 120), String(req.query.year || "").slice(0, 4)));
+        return res.status(200).json({ facts: facts || null });
+      }
+      if (type === "buddies") return res.status(200).json(await db.listBuddies(uid));
+      if (type === "teams") return res.status(200).json({ teams: await db.listTeams(uid), me: uid });
+      if (type === "nudge-prefs") {
+        const raw = await db.getUserSetting(uid, "nudge_prefs");
+        return res.status(200).json({ morning: false, missTwice: false, ...(raw ? JSON.parse(raw) : {}) });
       }
       if (type === "watch-lists") {
         return res.status(200).json({ lists: await db.listWatchLists(uid), me: uid });
@@ -783,6 +801,61 @@ export default async function handler(req, res) {
           rating: [1, 2, 3, 4, 5].includes(x?.rating) ? x.rating : null, review: String(x?.review || "").slice(0, 280),
         })).filter((x) => x.title);
         return res.status(200).json(await db.importMovieList(uid, { source, kind, exactDates: !!body.exactDates, items }));
+      }
+      if (type === "nudge-prefs") {
+        await db.setUserSetting(uid, "nudge_prefs", JSON.stringify({ morning: !!body.morning, missTwice: !!body.missTwice }));
+        return res.status(200).json({ ok: true });
+      }
+      if (type === "buddy") {
+        const b = await db.getUserByName(String(body.name || "").trim());
+        if (!b || b.id === uid) return err(res, b ? "Pick someone other than yourself" : "No one by that name uses the app");
+        const ids = (Array.isArray(body.habits) ? body.habits : []).map(Number).filter(Number.isInteger).slice(0, 20);
+        const r = await db.saveBuddy(uid, b.id, ids);
+        if (!r.accepted) await sendToUser(b.id, { title: `🤝 ${user.name} wants you as a buddy`, body: "You'd see the streaks they share. Tap to accept or ignore.", url: "/motivation?tab=together" }).catch(() => {});
+        return res.status(201).json(r);
+      }
+      if (type === "buddy-accept") {
+        const r = await db.acceptBuddy(uid, parseInt(body.id, 10) || 0);
+        if (!r) return err(res, "Not found", 404);
+        await sendToUser(r.user_id, { title: `🤝 ${user.name} is now your buddy`, body: "They can see the streaks you shared.", url: "/motivation?tab=together" }).catch(() => {});
+        return res.status(200).json({ ok: true });
+      }
+      if (type === "buddy-cheer") {
+        const { watching } = await db.listBuddies(uid);
+        const b = watching.find((w) => w.id === parseInt(body.id, 10) && w.accepted);
+        if (!b) return err(res, "Not found", 404);
+        await sendToUser(b.userId, { title: `👏 ${user.name} is cheering for you`, body: "Keep it going.", url: "/habits" }).catch(() => {});
+        return res.status(200).json({ ok: true });
+      }
+      if (type === "team") {
+        const title = String(body.title || "").trim().slice(0, 60), unit = String(body.unit || "").trim().slice(0, 20);
+        const target = parseFloat(body.target), days = parseInt(body.days, 10);
+        if (!title || !(target > 0) || !(target < 1e8) || !(days >= 1 && days <= 365)) return err(res, "Add a title, a target and 1–365 days");
+        const found = [], missing = [];
+        for (const n of (Array.isArray(body.members) ? body.members : []).map((x) => String(x).trim()).filter(Boolean).slice(0, 10)) {
+          const u = await db.getUserByName(n);
+          if (!u) missing.push(n); else if (u.id !== uid) found.push(u.id);
+        }
+        if (missing.length) return err(res, `No one called ${missing.join(", ")} uses the app`);
+        if (!found.length) return err(res, "Add at least one friend (not yourself)");
+        const start = localDateParts().iso;
+        const t = await db.createTeam(uid, { title, unit, target, start, end: addDaysISO(start, days - 1) }, [...new Set(found)]);
+        await Promise.all(found.map((f) => sendToUser(f, { title: `🏁 ${user.name} invited you: ${title}`, body: "Tap to join the team challenge.", url: "/motivation?tab=together" }).catch(() => {})));
+        return res.status(201).json(t);
+      }
+      if (type === "team-join") {
+        if (!(await db.joinTeam(uid, parseInt(body.id, 10) || 0))) return err(res, "Not found", 404);
+        return res.status(200).json({ ok: true });
+      }
+      if (type === "team-log") {
+        const amount = parseFloat(body.amount);
+        if (!(amount > 0 && amount < 1e7)) return err(res, "How much did you do?");
+        if (!(await db.logTeam(uid, parseInt(body.id, 10) || 0, localDateParts().iso, amount))) return err(res, "This challenge isn't running, or you haven't joined");
+        return res.status(201).json({ ok: true });
+      }
+      if (type === "team-undo") {
+        await db.undoTeamLog(uid, parseInt(body.id, 10) || 0);
+        return res.status(200).json({ ok: true });
       }
       if (type === "watch-list-date") {
         const listId = parseInt(body.listId, 10);
@@ -1219,6 +1292,8 @@ export default async function handler(req, res) {
       else if (type === "tv-show") await db.deleteTvShow(uid, numId);
       else if (type === "watch-list") await db.leaveOrDeleteWatchList(uid, numId);
       else if (type === "watch-list-item") await db.deleteWatchListItem(uid, numId);
+      else if (type === "buddy") await db.removeBuddy(uid, numId);
+      else if (type === "team") await db.leaveTeam(uid, numId);
       else if (type === "watch-list-date") await db.deleteWatchListDate(uid, numId);
       else if (type === "follow") await db.unfollowPerson(uid, numId);
       else if (type === "sugar-log") await db.deleteSugarLog(uid, numId);

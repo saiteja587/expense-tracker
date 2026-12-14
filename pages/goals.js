@@ -5,6 +5,9 @@ import { Target, Plus, Pencil, Trash2, X } from "lucide-react";
 import { useLife } from "../lib/useLife";
 import { useLedger } from "../lib/useLedger";
 import { goalProgress } from "../lib/lifePlus";
+import { goalRate, goalDate, skipJar } from "../lib/motivation";
+import { accountBalance, mainBalance } from "../lib/money";
+import { addDays } from "../lib/ledger";
 import { fmt, todayISO } from "../lib/format";
 import { showToast } from "../lib/toast";
 import { celebrate } from "../lib/celebrate";
@@ -14,7 +17,7 @@ const TYPES = [["savings", "💰 Save money"], ["weight", "⚖️ Weight"], ["ha
 const d = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 
 export default function GoalsPage() {
-  const life = useLife(["goal", "habit", "habit_log", "day_log"]);
+  const life = useLife(["goal", "habit", "habit_log", "day_log", "skip"]);
   const { data, derived } = useLedger();
   const today = todayISO();
   const [form, setForm] = useState(null);
@@ -24,6 +27,26 @@ export default function GoalsPage() {
   }, [life, derived, today]);
   if (!life.loaded || !data) return <Loading />;
   const goals = life.of("goal");
+  const jar = skipJar(life.of("skip"));
+  // A savings balance on an earlier day; null when there's no history that far back.
+  function balanceOn(g, day) {
+    if (g.accountId) {
+      const a = (data.accounts || []).find((x) => x.id === g.accountId);
+      return !a || (a.openingDate && a.openingDate > day) ? null : accountBalance(a, data.expenses, data.transfers || [], day);
+    }
+    // mainBalance doesn't date-limit money in, so leave out anything later ourselves.
+    const upTo = (xs) => xs.filter((x) => x.date <= day);
+    const topups = upTo(data.topups);
+    return topups.length ? mainBalance(topups, derived.items, upTo(data.transfers || []), day).balance : null;
+  }
+  function eta(g, p) {
+    if (g.done || p.pct >= 1 || !g.target) return null;
+    const hasHistory = g.type !== "savings" || balanceOn(g, addDays(today, -60)) != null;
+    const rate = goalRate(g, { todayIso: today, balanceOn: hasHistory ? balanceOn : null, weights: life.of("day_log"), habitLogs: life.of("habit_log") });
+    const r = goalDate({ current: p.current, target: g.target, rate, todayIso: today, extra: g.type === "savings" ? 50 : 0 });
+    if (!r || (!r.at && !r.faster)) return null;
+    return `${r.at ? `At this pace: ${d(r.at.date)}.` : "Not moving towards it lately."}${r.faster && (!r.at || r.faster.days < r.at.days) ? ` ₹50 more a day: ${d(r.faster.date)}.` : ""}`;
+  }
   const habits = life.of("habit");
   const accounts = (data.accounts || []).filter((a) => a.kind !== "card" && !a.archived);
 
@@ -31,7 +54,7 @@ export default function GoalsPage() {
   async function save(e) {
     e.preventDefault();
     try {
-      await life.save({ kind: "goal", id: form.id, date: form.date || null, data: { title: form.title, type: form.type, target: form.target, start: form.type === "weight" ? form.start || ctx.latestWeight : form.start, current: form.current, unit: form.unit, accountId: form.accountId, habitId: form.habitId, done: form.done } });
+      await life.save({ kind: "goal", id: form.id, date: form.date || null, data: { title: form.title, type: form.type, target: form.target, start: form.type === "weight" ? form.start || ctx.latestWeight : form.start, current: form.current, unit: form.unit, accountId: form.accountId, habitId: form.habitId, done: form.done, began: form.id ? form.began : form.type === "custom" ? form.current || 0 : undefined } });
       setForm(null);
     } catch (err) { showToast(err.message, "⚠️"); }
   }
@@ -92,6 +115,8 @@ export default function GoalsPage() {
             <div style={{ height: 10, borderRadius: 6, background: "var(--line)", overflow: "hidden", marginTop: 10 }}>
               <div style={{ height: "100%", width: `${Math.round(p.pct * 100)}%`, background: p.done ? "var(--success)" : p.onTrack === false ? "var(--amber)" : "var(--accent-gradient)", transition: "width .6s" }} />
             </div>
+            {eta(g, p) && <div style={{ fontSize: 12.5, color: "var(--text-2)", marginTop: 6 }}>📅 {eta(g, p)}</div>}
+            {jar.byGoal[g.title] > 0 && <div style={{ fontSize: 12.5, color: "var(--success)", marginTop: 4 }}>🫙 {fmt(jar.byGoal[g.title])} skipped for this goal</div>}
             <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
               {g.type === "custom" && !p.done && <button type="button" className="chip" onClick={async () => { await life.save({ kind: "goal", id: g.id, date: g.date || null, data: { ...strip(g), current: (g.current || 0) + 1 } }); if ((g.current || 0) + 1 >= g.target) celebrate({ title: "Goal reached!", message: g.title, emoji: "🎯" }); }}>+1 {g.unit || ""}</button>}
               {!g.done && p.pct >= 1 && <button type="button" className="chip" onClick={() => life.save({ kind: "goal", id: g.id, date: g.date || null, data: { ...strip(g), done: true } })}>🏁 Mark achieved</button>}
@@ -102,5 +127,5 @@ export default function GoalsPage() {
     </div>
   );
 }
-const FIELDS = ["title", "type", "target", "start", "current", "unit", "accountId", "habitId", "done"];
+const FIELDS = ["title", "type", "target", "start", "current", "unit", "accountId", "habitId", "done", "began"];
 function strip(g) { const o = {}; for (const f of FIELDS) if (g[f] !== undefined && g[f] !== "") o[f] = g[f]; return o; }

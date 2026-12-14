@@ -70,7 +70,16 @@ Ordered by priority. Tick items off as they're fixed.
 - [x] Daily/evening jobs read dates correctly (database Date objects used to become "Mon Nov 23" in the mappers).
 - [x] Movie data sources has its own Settings group.
 
+## Motivation batch (Nov 2026) — done
+- [x] All 24 ideas; see README. Buddies and team challenges need the other person to accept first. Tests: `tests/motivation.test.js`.
+
+## Review studio (Dec 2026) — done
+- [x] Card studio, branding, captions (EN/TE), credits, commercial mode, press kit. Tests: `tests/review-cards.test.js`.
+
 ## Open follow-ups
+- [ ] Review studio: the Telugu caption phrases are templates; a native speaker should check them.
+- [ ] Reels need video; the studio makes still images only.
+- [ ] Buddies and team challenges aren't in backups (they belong to several people).
 - [ ] "Leaving soon" on streaming apps: no reliable free source.
 - [ ] Movie cards feel cramped next to the poster on narrow phones; consider moving edit/delete into a ⋯ menu.
 - [ ] `schema.sql` is out of date (stops before v4); regenerate it from `ensureTables()`.

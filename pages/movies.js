@@ -828,6 +828,7 @@ export default function MoviesPage() {
           <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
             <Link href="/shows" className="chip" style={{ textDecoration: "none", display: "inline-flex" }}>📺 Your TV shows →</Link>
             <Link href="/movie-corner" className="chip" style={{ textDecoration: "none", display: "inline-flex" }}>🏆 Movie corner →</Link>
+            <Link href="/review-studio" className="chip" style={{ textDecoration: "none", display: "inline-flex" }}>📸 Review studio →</Link>
           </div>
         </div>
         {(tab === "diary" || tab === "stats") && <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
@@ -1224,6 +1225,9 @@ export default function MoviesPage() {
                                 }}>
                                 <Share2 size={17} />
                               </button>
+                            )}
+                            {isRated(m) && (
+                              <Link href={`/review-studio?movie=${m.id}`} className="icon-btn" aria-label={`Make an Instagram card for ${m.title}`} title="Instagram card">📸</Link>
                             )}
                             <button onClick={() => startEdit(m)} aria-label="Edit" className="icon-btn">
                               <Pencil size={17} />
