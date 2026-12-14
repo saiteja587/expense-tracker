@@ -193,6 +193,7 @@ describe("through the API", () => {
       const ok = (b) => ({ ok: true, status: 200, json: async () => b });
       if (u.pathname.endsWith("/search/movie")) return ok({ results: params.query === "RRR" ? [{ id: 2, title: "RRR Behind", poster_path: "/x.jpg", popularity: 99 }, { id: 1, title: "RRR", poster_path: "/rrr.jpg", popularity: 5 }] : [] });
       if (u.pathname.endsWith("/search/tv")) return ok({ results: [{ id: 3, name: "Farzi", poster_path: "/f.jpg" }] });
+      if (u.pathname.endsWith("/movie/1/images")) return ok({ posters: [{ file_path: "/en.jpg", iso_639_1: "en", vote_count: 50 }, { file_path: "/te.jpg", iso_639_1: "te", vote_count: 1 }, { file_path: "/none.jpg", iso_639_1: null, vote_count: 99 }], backdrops: [{ file_path: "/b1.jpg", iso_639_1: "en", vote_count: 9 }, { file_path: "/b0.jpg", iso_639_1: null, vote_count: 1 }] });
       if (u.pathname.endsWith("/me")) return ok({ user_id: "17841", username: "tejareviews", followers_count: 1234, media_count: 2 });
       if (u.pathname.endsWith("/me/media")) return ok({ data: [{ id: "m1", caption: "🍿 Alpha: worth it\nmore", permalink: "https://instagram.com/p/a", timestamp: "2026-12-10T10:00:00Z" }] });
       if (u.pathname.endsWith("/m1/comments")) return ok({ data: [
@@ -223,6 +224,17 @@ describe("through the API", () => {
   it("posters by title: exact title first, series too", async () => {
     expect((await call(handler, "GET", { query: { type: "posters", titles: "RRR\nNothing Here\nRRR" } })).body.posters).toEqual({ rrr: "https://image.tmdb.org/t/p/w342/rrr.jpg" });
     expect((await call(handler, "GET", { query: { type: "posters", titles: "Farzi", tv: "1" } })).body.posters).toEqual({ farzi: "https://image.tmdb.org/t/p/w342/f.jpg" });
+  });
+
+  it("poster picker: Telugu posters first, text-free stills first, by title or id", async () => {
+    const d = (await call(handler, "GET", { query: { type: "poster-options", title: "RRR" } })).body;
+    expect(d.id).toBe(1);
+    expect(d.posters.map((p) => p.lang)).toEqual(["te", "en", ""]);
+    expect(d.posters[0]).toEqual({ url: "https://image.tmdb.org/t/p/w342/te.jpg", thumb: "https://image.tmdb.org/t/p/w154/te.jpg", lang: "te" });
+    expect(d.backdrops.map((p) => p.url)).toEqual(["https://image.tmdb.org/t/p/w780/b0.jpg", "https://image.tmdb.org/t/p/w780/b1.jpg"]);
+    expect((await call(handler, "GET", { query: { type: "poster-options", id: "1" } })).body.posters.length).toBe(3);
+    expect((await call(handler, "GET", { query: { type: "poster-options", title: "Nothing Here" } })).body).toEqual({ posters: [], backdrops: [] });
+    expect(cleanLifeData("review_post", { posterPick: "https://image.tmdb.org/t/p/w342/te.jpg", posterOwn: true, posterLayout: "framed" })).toMatchObject({ posterOwn: true, posterLayout: "framed" });
   });
 
   it("a Reel uploads in pieces, waits for processing, then publishes", async () => {

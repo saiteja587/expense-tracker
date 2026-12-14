@@ -437,6 +437,19 @@ export default async function handler(req, res) {
         const streaming = (await inBatches(older, 5, async (f) => { const d = await safe(tmdbApi.movieDetails(f.tmdbId)); return d?.providers?.stream?.length ? { tmdbId: f.tmdbId, title: f.title, on: d.providers.stream.slice(0, 2).map((p) => p.name) } : null; })).filter(Boolean).slice(0, 6);
         return res.status(200).json({ releases: releases.map((f) => ({ tmdbId: f.tmdbId, title: f.title, releaseDate: f.releaseDate, language: f.language })), streaming });
       }
+      // All posters and stills for one film (by id, or the best title match), for the picker.
+      if (type === "poster-options") {
+        if (!tmdbApi.hasTmdb()) return res.status(200).json({ posters: [], backdrops: [], noKey: true });
+        const tv = req.query.tv === "1";
+        let id = parseInt(req.query.id, 10) || 0;
+        const title = String(req.query.title || "").trim().slice(0, 120);
+        if (!id && title) {
+          const list = (await safe(tv ? tmdbApi.searchTv(title) : tmdbApi.searchMovies(title))) || [];
+          id = (list.find((m) => m.title.toLowerCase() === title.toLowerCase()) || list[0])?.tmdbId || 0;
+        }
+        if (!id) return res.status(200).json({ posters: [], backdrops: [] });
+        return res.status(200).json({ id, ...((await safe(tmdbApi.images(id, tv))) || { posters: [], backdrops: [] }) });
+      }
       // Posters for card titles (films, or series with tv=1), best title match first.
       if (type === "posters") {
         if (!tmdbApi.hasTmdb()) return res.status(200).json({ posters: {} });

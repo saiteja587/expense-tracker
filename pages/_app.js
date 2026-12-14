@@ -10,13 +10,20 @@ import { showToast } from "../lib/toast";
 import { isSessionValid, extendSession, clearSession } from "../lib/unlockSession";
 import { vibrate } from "../lib/haptics";
 import { applyTheme, getTheme } from "../lib/theme";
-import { Home, Clapperboard, BarChart3, UserRound, Plus, Download, X, Fingerprint, Delete } from "lucide-react";
+import { Home, Clapperboard, BarChart3, UserRound, Plus, Download, X, Fingerprint, Delete, Instagram, ListOrdered, Tv, Settings2 } from "lucide-react";
 import QuickAddSheet, { openQuickAdd } from "../components/QuickAddSheet";
 import { parseExpenseText } from "../lib/smsParse";
 import { todayISO } from "../lib/format";
 import { notifyLedgerChanged } from "../lib/useLedger";
 import { getAccount, rememberAccount, LAST_NAME_KEY } from "../lib/account";
 
+// Extra links in the side menu on a computer (hidden on phones).
+const DESK_ITEMS = [
+  { href: "/review-studio", label: "Review studio", Icon: Instagram },
+  { href: "/transactions", label: "Transactions", Icon: ListOrdered },
+  { href: "/shows", label: "Shows", Icon: Tv },
+  { href: "/settings", label: "Settings", Icon: Settings2 },
+];
 const NAV_ITEMS = [
   { href: "/", label: "Home", Icon: Home },
   { href: "/insights", label: "Insights", Icon: BarChart3 },
@@ -235,8 +242,20 @@ function BottomNav({ currentPath, router }) {
         {NAV_ITEMS.slice(0, 2).map((item, i) => tab(item, i))}
         <button type="button" className="nav-fab" aria-label={t("Add an expense")} onClick={() => { vibrate(10); openQuickAdd(); }}>
           <Plus size={26} strokeWidth={2.4} />
+          <span className="nav-fab-label">{t("Add an expense")}</span>
         </button>
         {NAV_ITEMS.slice(2).map((item, i) => tab(item, i + 2))}
+        <span className="nav-desk-sep" aria-hidden="true" />
+        {DESK_ITEMS.map(({ href, label, Icon }) => {
+          const active = currentPath === href;
+          return (
+            <a key={href} href={href} className={`nav-desk${active ? " active" : ""}`} aria-current={active ? "page" : undefined}
+              onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button === 1) return; e.preventDefault(); if (currentPath !== href) router.push(href); }}>
+              <Icon size={19} strokeWidth={active ? 2.3 : 1.8} />
+              <span className="nav-label">{t(label)}</span>
+            </a>
+          );
+        })}
       </nav>
     </div>
   );

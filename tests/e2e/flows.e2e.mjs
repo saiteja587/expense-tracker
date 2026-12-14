@@ -260,14 +260,23 @@ test("motivation: tasks, skip jar, rewards, letter, focus, goal date", async ({ 
   await expect(page.getByText(/🔒 \d+ of 10/)).toBeVisible();
 });
 
+// Studio sections: Posts / Plan / Stats directly, the rest under "More".
+async function studio(page, name) {
+  if (["Brand", "Business", "Community", "Press kit"].includes(name)) await page.getByRole("tab", { name: /More/ }).first().click();
+  await page.getByRole("tab", { name: new RegExp(name) }).first().click();
+}
+// Editor steps: Format, Write, Look, Share. Extras fold away under "More options" sections.
+const toStep = (page, name) => page.getByRole("tab", { name: new RegExp(name) }).click();
+const openMore = (page, title) => page.locator("summary", { hasText: title }).click();
+
 test("review studio: brand, card, caption, credits, commercial mode, press kit", async ({ page }) => {
   await page.goto("/review-studio");
-  await page.getByRole("tab", { name: /Brand/ }).click();
+  await studio(page, "Brand");
   await page.getByLabel("Instagram handle").fill("tejareviews");
   await page.getByRole("button", { name: "Save brand" }).click();
   await expect(page.getByText("Brand saved")).toBeVisible();
 
-  await page.getByRole("tab", { name: /Press kit/ }).click();
+  await studio(page, "Press kit");
   await page.getByRole("button", { name: "Add an image" }).click();
   await page.getByLabel("Film").fill("Alpha");
   await page.locator('input[type="file"]').setInputFiles({ name: "p.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") });
@@ -276,18 +285,23 @@ test("review studio: brand, card, caption, credits, commercial mode, press kit",
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText(/from Alpha PR team/)).toBeVisible();
 
-  await page.getByRole("tab", { name: /Posts/ }).click();
+  // Step by step: format → write → look → share.
+  await studio(page, "Posts");
   await page.getByRole("button", { name: "New post" }).click();
+  await page.getByRole("radio", { name: /^🎬 Review/ }).click();
   await page.getByRole("combobox", { name: "Film" }).fill("Alpha");
   await page.getByRole("radio", { name: /Wait for OTT/ }).click();
-  await page.getByLabel("Score").fill("7");
+  await page.getByLabel("Score", { exact: true }).fill("7");
   await page.getByLabel("What works").fill("Music\nLead pair");
+  await page.getByRole("button", { name: /Next: Look/ }).click();
   await page.getByRole("radio", { name: /Carousel/ }).click();
   await expect(page.getByRole("img", { name: /Card 1 of 3/ })).toBeVisible();
+  await page.getByRole("button", { name: /Next: Share/ }).click();
   await expect(page.getByLabel("Caption text")).toHaveValue(/⏳ Alpha: you can wait for OTT\.[\s\S]*• Lead pair[\s\S]*#OTTRelease/);
   await page.getByRole("radio", { name: "తెలుగు" }).click();
   await expect(page.getByLabel("Caption text")).toHaveValue(/OTT వరకు ఆగొచ్చు/);
 
+  await toStep(page, "Look");
   await page.getByRole("radio", { name: "Press kit image" }).click();
   await page.getByLabel("Press image").selectOption({ label: "Alpha · from Alpha PR team" });
   await expect(page.getByText("Credit on the card: Image courtesy Alpha PR team")).toBeVisible();
@@ -296,30 +310,33 @@ test("review studio: brand, card, caption, credits, commercial mode, press kit",
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByText("1 drafts", { exact: false })).toBeVisible();
 
-  // Commercial mode turns the poster style off.
-  await page.getByRole("tab", { name: /Brand/ }).click();
+  // Commercial mode turns both poster styles off, and says why.
+  await studio(page, "Brand");
   await page.getByRole("checkbox", { name: /Commercial mode/ }).check();
   await page.getByRole("button", { name: "Save brand" }).click();
-  await page.getByRole("tab", { name: /Posts/ }).click();
+  await studio(page, "Posts");
   await expect(page.getByText(/Commercial mode is on/)).toBeVisible();
   await page.getByRole("button", { name: "Edit Alpha" }).click();
   await expect(page.getByRole("radio", { name: "Poster", exact: true })).toBeDisabled();
   await expect(page.getByRole("radio", { name: "Full poster" })).toBeDisabled();
+  await expect(page.getByText(/Posters are off because Commercial mode is on/)).toBeVisible();
   await page.getByRole("button", { name: "Back" }).click();
 
   // Plan: an idea becomes a top-list post; Business: income shows on the Tax page.
-  await page.getByRole("tab", { name: /Plan/ }).click();
+  await studio(page, "Plan");
   await page.getByLabel("New idea").fill("Top 3 comfort films");
   await page.getByRole("button", { name: "Add", exact: true }).first().click();
   await page.getByRole("button", { name: "Make it" }).click();
   await page.getByLabel("Items").fill("Alpha | warm | 9\nBeta\nGamma");
+  await toStep(page, "Share");
+  await openMore(page, "Paid or sponsored");
   await page.getByRole("checkbox", { name: /Paid or sponsored/ }).check();
   await page.getByLabel("Paid by").fill("SnackCo");
   await expect(page.getByLabel("Caption text")).toHaveValue(/^#ad · Paid partnership with SnackCo[\s\S]*🏆 Top 3 comfort films[\s\S]*1\. Alpha \(9\/10\) — warm/);
   await page.getByRole("button", { name: "Save draft" }).click();
   await page.getByRole("button", { name: "Back" }).click();
 
-  await page.getByRole("tab", { name: /Business/ }).click();
+  await studio(page, "Business");
   await page.getByRole("button", { name: "Add income or cost" }).click();
   await page.getByLabel("What", { exact: true }).fill("SnackCo post");
   await page.getByLabel("Amount", { exact: true }).fill("4000");
@@ -329,13 +346,19 @@ test("review studio: brand, card, caption, credits, commercial mode, press kit",
   await expect(page.getByText(/profit ₹4,000/)).toBeVisible();
 
   await page.goto("/review-studio");
-  await page.getByRole("tab", { name: /Community/ }).click();
+  await studio(page, "Community");
   await page.getByLabel("Entries").fill("@ravi nice\n@ravi again\n@priya yes");
   await expect(page.getByRole("button", { name: "Draw from 2 people" })).toBeVisible();
   await page.getByRole("button", { name: "Draw from 2 people" }).click();
   await expect(page.getByRole("status")).toContainText(/@(ravi|priya)/);
-  await page.getByRole("tab", { name: /Stats/ }).click();
+  await studio(page, "Stats");
   await expect(page.getByText(/Not connected/)).toBeVisible();
+
+  // Commercial mode off again for the next test.
+  await studio(page, "Brand");
+  await page.getByRole("checkbox", { name: /Commercial mode/ }).uncheck();
+  await page.getByRole("button", { name: "Save brand" }).click();
+  await expect(page.getByText("Brand saved")).toBeVisible();
 });
 
 test("channel extras: formats, hooks, hashtag sets, Reel, rhythm, public page, collabs", async ({ page }) => {
@@ -356,20 +379,31 @@ test("channel extras: formats, hooks, hashtag sets, Reel, rhythm, public page, c
   await expect(page.getByText("#TeluguMovies #tollywood")).toBeVisible();
 
   // A review with a breakdown and a spoiler: two more slides; hook and hashtag set in the caption.
-  await page.getByRole("tab", { name: /Posts/ }).click();
+  await studio(page, "Posts");
   await page.getByRole("button", { name: "New post" }).click();
+  await page.getByRole("radio", { name: /^🎬 Review/ }).click();
   await page.getByRole("combobox", { name: "Film" }).fill("Delta");
-  await page.getByRole("radio", { name: /Carousel/ }).click();
   await page.getByRole("button", { name: /Score breakdown, halves/ }).click();
   await page.getByLabel("Music / BGM score").fill("9");
   await page.getByLabel("Spoiler", { exact: true }).fill("The twist is the twin.");
+  await toStep(page, "Look");
+  await page.getByRole("radio", { name: /Carousel/ }).click();
   await expect(page.getByRole("img", { name: /Card 1 of 5/ })).toBeVisible();
+  // The poster picker offers an upload even without TMDB.
+  await page.getByRole("radio", { name: "Poster", exact: true }).click();
+  await expect(page.getByLabel("Upload my own poster")).toBeAttached();
+  await page.getByRole("radio", { name: "Text only" }).click();
+  await toStep(page, "Share");
+  await openMore(page, "Opening line");
   await page.getByRole("button", { name: /3 things nobody tells you about Delta/ }).click();
   await page.getByRole("radio", { name: "#Telugu" }).click();
   await expect(page.getByLabel("Caption text")).toHaveValue(/^3 things nobody tells you about Delta[\s\S]*Spoilers on the last slides[\s\S]*#TeluguMovies #tollywood$/);
+  await openMore(page, "other apps");
   await page.getByRole("button", { name: "WhatsApp channel" }).click();
+  await openMore(page, "Make a Reel");
   await page.getByRole("button", { name: /Make a Reel/ }).click();
   await expect(page.getByLabel("Reel preview")).toBeVisible({ timeout: 30000 });
+  await openMore(page, "After posting");
   await page.getByRole("checkbox", { name: "Posted on Instagram" }).check();
   await page.getByRole("checkbox", { name: "Show on my bio page" }).check();
   await expect(page.getByText("On your bio page")).toBeVisible();
@@ -380,28 +414,35 @@ test("channel extras: formats, hooks, hashtag sets, Reel, rhythm, public page, c
   await page.getByRole("radio", { name: /Rating breakdown/ }).click();
   await page.getByRole("combobox", { name: "Film" }).fill("Echo");
   await page.getByLabel("Story score").fill("8");
+  await toStep(page, "Share");
   await expect(page.getByLabel("Caption text")).toHaveValue(/📊 Echo[\s\S]*• Story: 8\/10/);
+  await toStep(page, "Format");
+  await page.getByRole("button", { name: /More formats/ }).click();
   await page.getByRole("radio", { name: /If you liked/ }).click();
   await page.getByLabel("Items").fill("Alpha | Beta | same vibe");
+  await toStep(page, "Share");
   await expect(page.getByLabel("Caption text")).toHaveValue(/• Alpha → Beta \(same vibe\)/);
+  await toStep(page, "Format");
   await page.getByRole("radio", { name: /Release countdown/ }).click();
   await page.getByLabel("Release date").fill("2099-01-01");
+  await toStep(page, "Share");
   await expect(page.getByLabel("Caption text")).toHaveValue(/days to go/);
+  await toStep(page, "Format");
   await page.getByRole("radio", { name: /Interval report/ }).click();
   await page.getByLabel("First half").fill("7");
   await page.getByRole("button", { name: /Start the full review/ }).click();
-  await expect(page.getByText("New post")).toBeVisible();
+  await toStep(page, "Share");
   await expect(page.getByLabel("Caption text")).toHaveValue(/First half: 7\/10/);
   await page.getByRole("button", { name: "Back" }).click();
 
   // Plan shows the streak and mix; Stats shows scoring habits.
-  await page.getByRole("tab", { name: /Plan/ }).click();
+  await studio(page, "Plan");
   await expect(page.getByLabel("Rhythm")).toContainText(/This week: 1\/2/);
-  await page.getByRole("tab", { name: /Stats/ }).click();
+  await studio(page, "Stats");
   await expect(page.getByLabel("Scoring habits")).toBeVisible();
 
   // Business: a collab and the media kit link.
-  await page.getByRole("tab", { name: /Business/ }).click();
+  await studio(page, "Business");
   await page.getByRole("button", { name: "Add a creator" }).click();
   await page.getByLabel("Creator handle").fill("@moviebuff");
   await page.getByLabel("Collab idea").fill("Same film, two verdicts");
@@ -425,6 +466,19 @@ test("channel extras: formats, hooks, hashtag sets, Reel, rhythm, public page, c
   await pub.close();
   await page.goto("/review-studio?tab=plan");
   await expect(page.getByText("Foxtrot")).toBeVisible();
+});
+
+test("computer screens: side menu with the studio link", async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await expect(nav.getByRole("link", { name: "Review studio" })).toBeVisible();
+  await nav.getByRole("link", { name: "Review studio" }).click();
+  await expect(page).toHaveURL(/review-studio/);
+  await page.getByRole("button", { name: "New post" }).click();
+  // Preview pinned next to the form, even on the first step.
+  await expect(page.getByLabel("Card", { exact: true })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Format" })).toBeVisible();
 });
 
 test("language: Telugu labels on the bottom bar and Me", async ({ page }) => {
