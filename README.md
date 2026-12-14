@@ -60,6 +60,12 @@ Next.js (pages router) + Postgres on Neon, deployed on Vercel — all on free ti
   carousel) in text-only, your-photo, poster or press-kit style, your handle/colours/font, captions in
   English / Telugu with hashtags, automatic credits, a press-kit folder (with who gave permission), and a
   commercial mode that keeps studio posters and TMDB data off cards (facts from Wikidata instead).
+- **Running the channel** (`lib/channel.js`, schema v15): 10 post formats (review, this vs that, top list,
+  weekly roundup, OTT picks, year in review, story poll, prediction vs verdict, quote, rate card), a week
+  plan (releases, unreviewed films, drafts), ideas, follower requests, grid preview, release-day
+  checklist, post stats → what works and best time to post, follower growth, channel income/costs by FY
+  (also on Tax), brand deals, ASCI "#ad" label, reply templates, giveaway draw. Optional Instagram
+  connection (`IG_ACCESS_TOKEN`, `lib/instagram.js`): stats sync, daily follower count, posting from the app.
 - **Streaming check:** apps you pay for vs what you watched on them in 90 days (on Shows).
 - **Sunday summary** push, a "coming up" card on Home, CSV export from Search, more app-icon shortcuts.
 - **Cards, smarter:** reward % per category, points & expiry, annual-fee waiver progress, and

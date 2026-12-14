@@ -1,4 +1,4 @@
-import { listUsers, listMovies, listRecurring, listExpenses, listChallengeDays, saveBackup, getBillsPaid, listWatchlist, updateWatchlistMeta, listFollows, setFollowNotified, getUserSetting, setUserSetting, listLife, buddiesToNotify, markBuddyNotified, listUsers as allUsers } from "../../lib/db";
+import { listUsers, listMovies, listRecurring, listExpenses, listChallengeDays, saveBackup, getBillsPaid, listWatchlist, updateWatchlistMeta, listFollows, setFollowNotified, getUserSetting, setUserSetting, listLife, saveLife, buddiesToNotify, markBuddyNotified, listUsers as allUsers } from "../../lib/db";
 import { hasTmdb, movieDetails, personMovies, freshReleases, newInLanguage, nowShowing, LANG_CODES } from "../../lib/tmdb";
 import { ottKey, userOttApps, SERVICE_NAMES } from "../../lib/movieStats";
 import { mapExpense, mapMovie } from "../../lib/ledger";
@@ -7,6 +7,7 @@ import { listAccounts, listTransfers, listLifeForReminders, markLifeNotified } f
 import { mapLife, dueStatus, warrantyEnds, nextOccurrence, vehicleStats, REMIND_RENEWAL, REMIND_WARRANTY } from "../../lib/life";
 import { choreNext, medicineDay, pointsExpiring, feeWaiver, taxNudge } from "../../lib/lifePlus";
 import { morningNote } from "../../lib/motivation";
+import { igConfigured, refreshTokenIfDue, account as igAccount } from "../../lib/instagram";
 import { buildExport } from "./data";
 import { sendToUser } from "../../lib/push";
 import { isAuthorizedCron, rejectCron } from "../../lib/cronAuth";
@@ -32,6 +33,19 @@ export default async function handler(req, res) {
       } catch (e) {
         console.error(`[cron-daily] user ${u.id} failed:`, e);
       }
+    }
+    // Instagram: keep the token fresh and note the follower count (owner's account).
+    try {
+      if (igConfigured()) {
+        await refreshTokenIfDue();
+        const owner = (await listUsers()).find((u) => u.is_owner);
+        const a = owner ? await igAccount() : null;
+        if (a && !(await listLife(owner.id, ["followers"])).some((x) => String(x.item_date instanceof Date ? x.item_date.toISOString() : x.item_date).slice(0, 10) === local.iso)) {
+          await saveLife(owner.id, null, { kind: "followers", date: local.iso, data: { count: a.followers_count || 0 } });
+        }
+      }
+    } catch (e) {
+      console.error("[cron-daily] Instagram failed:", e.message);
     }
     return res.status(200).json({ ok: true, sent });
   } catch (e) {
