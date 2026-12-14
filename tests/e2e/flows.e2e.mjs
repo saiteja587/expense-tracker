@@ -303,7 +303,8 @@ test("review studio: brand, card, caption, credits, commercial mode, press kit",
   await page.getByRole("tab", { name: /Posts/ }).click();
   await expect(page.getByText(/Commercial mode is on/)).toBeVisible();
   await page.getByRole("button", { name: "Edit Alpha" }).click();
-  await expect(page.getByRole("radio", { name: "Poster" })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: "Poster", exact: true })).toBeDisabled();
+  await expect(page.getByRole("radio", { name: "Full poster" })).toBeDisabled();
   await page.getByRole("button", { name: "Back" }).click();
 
   // Plan: an idea becomes a top-list post; Business: income shows on the Tax page.
@@ -335,6 +336,95 @@ test("review studio: brand, card, caption, credits, commercial mode, press kit",
   await expect(page.getByRole("status")).toContainText(/@(ravi|priya)/);
   await page.getByRole("tab", { name: /Stats/ }).click();
   await expect(page.getByText(/Not connected/)).toBeVisible();
+});
+
+test("channel extras: formats, hooks, hashtag sets, Reel, rhythm, public page, collabs", async ({ page }) => {
+  await page.goto("/review-studio?tab=brand");
+  await page.getByLabel("Posts a week").fill("2");
+  await page.getByLabel("Format mix").fill("review=60, list=20");
+  await page.getByRole("checkbox", { name: /Link-in-bio page/ }).check();
+  await page.getByRole("checkbox", { name: /Media kit for brands/ }).check();
+  await page.getByLabel("Bio", { exact: true }).fill("Honest Telugu film reviews");
+  await page.getByLabel("Links", { exact: true }).fill("YouTube | https://youtube.com/@teja");
+  await page.getByRole("button", { name: "Save brand" }).click();
+  await expect(page.getByText("Brand saved")).toBeVisible();
+  await expect(page.getByText(/\/c\/tejareviews · /)).toBeVisible();
+  await page.getByRole("button", { name: "New set" }).click();
+  await page.getByLabel("Set name").fill("Telugu");
+  await page.getByRole("textbox", { name: "Hashtags" }).fill("#TeluguMovies tollywood");
+  await page.getByRole("button", { name: "Save set" }).click();
+  await expect(page.getByText("#TeluguMovies #tollywood")).toBeVisible();
+
+  // A review with a breakdown and a spoiler: two more slides; hook and hashtag set in the caption.
+  await page.getByRole("tab", { name: /Posts/ }).click();
+  await page.getByRole("button", { name: "New post" }).click();
+  await page.getByRole("combobox", { name: "Film" }).fill("Delta");
+  await page.getByRole("radio", { name: /Carousel/ }).click();
+  await page.getByRole("button", { name: /Score breakdown, halves/ }).click();
+  await page.getByLabel("Music / BGM score").fill("9");
+  await page.getByLabel("Spoiler", { exact: true }).fill("The twist is the twin.");
+  await expect(page.getByRole("img", { name: /Card 1 of 5/ })).toBeVisible();
+  await page.getByRole("button", { name: /3 things nobody tells you about Delta/ }).click();
+  await page.getByRole("radio", { name: "#Telugu" }).click();
+  await expect(page.getByLabel("Caption text")).toHaveValue(/^3 things nobody tells you about Delta[\s\S]*Spoilers on the last slides[\s\S]*#TeluguMovies #tollywood$/);
+  await page.getByRole("button", { name: "WhatsApp channel" }).click();
+  await page.getByRole("button", { name: /Make a Reel/ }).click();
+  await expect(page.getByLabel("Reel preview")).toBeVisible({ timeout: 30000 });
+  await page.getByRole("checkbox", { name: "Posted on Instagram" }).check();
+  await page.getByRole("checkbox", { name: "Show on my bio page" }).check();
+  await expect(page.getByText("On your bio page")).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+
+  // Newer formats draw their own cards.
+  await page.getByRole("button", { name: "New post" }).click();
+  await page.getByRole("radio", { name: /Rating breakdown/ }).click();
+  await page.getByRole("combobox", { name: "Film" }).fill("Echo");
+  await page.getByLabel("Story score").fill("8");
+  await expect(page.getByLabel("Caption text")).toHaveValue(/📊 Echo[\s\S]*• Story: 8\/10/);
+  await page.getByRole("radio", { name: /If you liked/ }).click();
+  await page.getByLabel("Items").fill("Alpha | Beta | same vibe");
+  await expect(page.getByLabel("Caption text")).toHaveValue(/• Alpha → Beta \(same vibe\)/);
+  await page.getByRole("radio", { name: /Release countdown/ }).click();
+  await page.getByLabel("Release date").fill("2099-01-01");
+  await expect(page.getByLabel("Caption text")).toHaveValue(/days to go/);
+  await page.getByRole("radio", { name: /Interval report/ }).click();
+  await page.getByLabel("First half").fill("7");
+  await page.getByRole("button", { name: /Start the full review/ }).click();
+  await expect(page.getByText("New post")).toBeVisible();
+  await expect(page.getByLabel("Caption text")).toHaveValue(/First half: 7\/10/);
+  await page.getByRole("button", { name: "Back" }).click();
+
+  // Plan shows the streak and mix; Stats shows scoring habits.
+  await page.getByRole("tab", { name: /Plan/ }).click();
+  await expect(page.getByLabel("Rhythm")).toContainText(/This week: 1\/2/);
+  await page.getByRole("tab", { name: /Stats/ }).click();
+  await expect(page.getByLabel("Scoring habits")).toBeVisible();
+
+  // Business: a collab and the media kit link.
+  await page.getByRole("tab", { name: /Business/ }).click();
+  await page.getByRole("button", { name: "Add a creator" }).click();
+  await page.getByLabel("Creator handle").fill("@moviebuff");
+  await page.getByLabel("Collab idea").fill("Same film, two verdicts");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("@moviebuff")).toBeVisible();
+  await expect(page.getByLabel("Media kit").getByRole("link", { name: "Open" })).toHaveAttribute("href", "/c/tejareviews/kit");
+
+  // The public page: no PIN, only the post marked public, and a request form.
+  const pub = await page.context().browser().newContext();
+  const p2 = await pub.newPage();
+  await p2.goto(new URL("/c/tejareviews", page.url()).href);
+  await expect(p2.getByRole("heading", { name: "@tejareviews" })).toBeVisible();
+  await expect(p2.getByText("Delta")).toBeVisible();
+  await expect(p2.getByText("Alpha", { exact: true })).toHaveCount(0);
+  await expect(p2.getByRole("link", { name: "YouTube" })).toBeVisible();
+  await p2.getByLabel("Film").fill("Foxtrot");
+  await p2.getByRole("button", { name: "Send" }).click();
+  await expect(p2.getByRole("status")).toHaveText(/Added to the list/);
+  await p2.getByRole("link", { name: /media kit/ }).click();
+  await expect(p2.getByText("Media kit", { exact: true })).toBeVisible();
+  await pub.close();
+  await page.goto("/review-studio?tab=plan");
+  await expect(page.getByText("Foxtrot")).toBeVisible();
 });
 
 test("language: Telugu labels on the bottom bar and Me", async ({ page }) => {

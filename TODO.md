@@ -79,6 +79,10 @@ Ordered by priority. Tick items off as they're fixed.
 ## Instagram channel tools (Dec 2026) — done
 - [x] All 23; see README. Tests: `tests/channel.test.js` (Instagram's API faked).
 
+## More channel tools (Dec 2026) — done
+- [x] All 23 (Reels, 7 formats, scheduling, comments, audience, Story stats, public bio page & media kit, …);
+      see README. Schema v16. Tests: `tests/channel-more.test.js` (Instagram's API faked).
+
 ## Open follow-ups
 - [ ] Instagram connection is tested against a faked API only; try it with a real Business/Creator token.
 - [ ] Posting from the app sends card images through a public, one-hour link (`/api/ig-image`) because Instagram must fetch them.

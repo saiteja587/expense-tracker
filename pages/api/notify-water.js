@@ -3,6 +3,7 @@ import { mapLife } from "../../lib/life";
 import { dueDoses } from "../../lib/lifePlus";
 import { localDateParts, localHHMM } from "../../lib/dates";
 import { sendToUser } from "../../lib/push";
+import { runScheduledPosts, saveStoryStats, appHost } from "../../lib/igSchedule";
 
 function toISODate(v) {
   if (v instanceof Date) return v.toISOString().slice(0, 10);
@@ -59,6 +60,9 @@ export default async function handler(req, res) {
     } catch (e) {
       console.error("[notify-water] medicine reminders failed:", e);
     }
+
+    // Scheduled Instagram posts ride along on this ping too (also /api/cron-ig).
+    try { await runScheduledPosts(appHost(req)); await saveStoryStats(); } catch (e) { console.error("[notify-water] instagram:", e.message); }
 
     // A personal reminder set up by the app's owner (via an external
     // scheduler) — it goes to the owner's devices only, not to everyone.

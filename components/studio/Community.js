@@ -1,6 +1,7 @@
 // Studio → Community: reply templates and a fair giveaway draw.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
+import { apiGet, apiPost } from "../../lib/api";
 import { entrants, draw } from "../../lib/channel";
 import { showToast } from "../../lib/toast";
 import { card, fail, H, Chips } from "./Editor";
@@ -61,6 +62,47 @@ function Giveaway() {
   );
 }
 
-export default function Community({ life }) {
-  return <><Replies life={life} /><Giveaway /></>;
+// Comments on your latest posts, answered from here (needs the comments permission).
+function Inbox({ life, ig }) {
+  const [list, setList] = useState(null);
+  const [error, setError] = useState("");
+  const [open, setOpen] = useState(null);
+  const [text, setText] = useState("");
+  const [onlyNew, setOnlyNew] = useState(true);
+  const load = () => { setError(""); apiGet("ig-comments").then((d) => setList(d.comments || []), (e) => { setError(e.message); setList([]); }); };
+  useEffect(() => { if (ig?.connected) load(); }, [ig?.connected]);
+  if (!ig?.connected) return null;
+  const shown = (list || []).filter((c) => !onlyNew || !c.answered);
+  async function send(c) {
+    try { await apiPost({ type: "ig-reply", id: c.id, message: text }); setList((xs) => xs.map((x) => (x.id === c.id ? { ...x, answered: true, replies: [...x.replies, { text, username: ig.username }] } : x))); setOpen(null); setText(""); showToast("Replied", "💬"); } catch (e) { fail(e); }
+  }
+  return (
+    <section className="card" style={card} aria-label="Comments inbox">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <H sub="Your last 8 posts.">Comments</H>
+        <button type="button" className="chip" onClick={load}>Refresh</button>
+      </div>
+      <label style={{ display: "flex", gap: 8, fontSize: 13 }}><input type="checkbox" checked={onlyNew} onChange={(e) => setOnlyNew(e.target.checked)} /> Only ones I haven&apos;t answered</label>
+      {list === null && <div style={{ fontSize: 13, color: "var(--muted)" }}>Loading…</div>}
+      {error && <div style={{ fontSize: 13, color: "var(--danger)" }}>{error}. The token needs the instagram_business_manage_comments permission.</div>}
+      {list && !error && shown.length === 0 && <div style={{ fontSize: 13, color: "var(--muted)", marginTop: 6 }}>All caught up ✓</div>}
+      {shown.slice(0, 30).map((c) => (
+        <div key={c.id} style={{ padding: "8px 0", borderTop: "1px solid var(--line)", fontSize: 13.5 }}>
+          <div><b>@{c.username}</b> {c.text}</div>
+          <div style={{ fontSize: 11.5, color: "var(--muted)" }}>on {c.post.title || "a post"} · {new Date(c.timestamp).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}{c.answered ? " · answered" : ""}</div>
+          {open === c.id ? (
+            <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+              <textarea aria-label={`Reply to ${c.username}`} rows={2} value={text} onChange={(e) => setText(e.target.value)} maxLength={1000} />
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>{life.of("reply").slice(0, 6).map((x) => <button key={x.id} type="button" className="chip" style={{ fontSize: 11.5 }} onClick={() => setText(`@${c.username} ${x.text}`)}>{x.text.slice(0, 28)}{x.text.length > 28 ? "…" : ""}</button>)}</div>
+              <div style={{ display: "flex", gap: 6 }}><button type="button" className="btn btn-primary" disabled={!text.trim()} onClick={() => send(c)}>Reply</button><button type="button" className="btn btn-secondary" onClick={() => setOpen(null)}>Cancel</button></div>
+            </div>
+          ) : <button type="button" className="chip" style={{ marginTop: 4 }} onClick={() => { setOpen(c.id); setText(`@${c.username} `); }}>Reply</button>}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+export default function Community({ life, ig }) {
+  return <><Inbox life={life} ig={ig} /><Replies life={life} /><Giveaway /></>;
 }

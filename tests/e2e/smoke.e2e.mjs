@@ -6,7 +6,7 @@ const PAGES = [
   "/settings", "/pause", "/year", "/report", "/badges", "/wrapped", "/shared",
   "/accounts", "/networth", "/loans", "/trips", "/tax", "/import",
   "/habits", "/health", "/diet", "/renewals", "/vehicles", "/people",
-  "/medical", "/household", "/goals", "/wishlist", "/journal", "/movie-corner", "/motivation", "/review-studio",
+  "/medical", "/household", "/goals", "/wishlist", "/journal", "/movie-corner", "/motivation", "/review-studio", "/c/nobody-here",
 ];
 
 test("every page renders cleanly", async ({ page }) => {

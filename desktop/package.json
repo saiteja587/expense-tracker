@@ -1,0 +1,25 @@
+{
+  "name": "ledger-desktop",
+  "productName": "Expense Ledger",
+  "version": "1.0.0",
+  "description": "Expense Ledger and Review studio as a Windows app",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win nsis portable"
+  },
+  "build": {
+    "appId": "com.saiteja.ledger",
+    "productName": "Expense Ledger",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "offline.html", "build/icon.png"],
+    "win": { "icon": "build/icon.png", "target": ["nsis", "portable"] },
+    "nsis": { "oneClick": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "Expense Ledger" },
+    "portable": { "artifactName": "ExpenseLedger-portable-${version}.exe" }
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  }
+}

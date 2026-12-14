@@ -66,6 +66,22 @@ Next.js (pages router) + Postgres on Neon, deployed on Vercel — all on free ti
   checklist, post stats → what works and best time to post, follower growth, channel income/costs by FY
   (also on Tax), brand deals, ASCI "#ad" label, reply templates, giveaway draw. Optional Instagram
   connection (`IG_ACCESS_TOKEN`, `lib/instagram.js`): stats sync, daily follower count, posting from the app.
+- **More channel tools** (`lib/channelMore.js`, schema v16): Reels made from your cards on the phone
+  (`lib/reelVideo.js`), 7 more formats (rating breakdown, interval report, "if you liked", director/actor
+  ranked, expectation vs reality, web series, release countdown), score breakdown + spoiler slides on
+  reviews, hooks and hook types in Stats, hashtag sets, captions for Threads / X / WhatsApp / YouTube,
+  content mix and a weekly posting streak, scoring habits vs TMDB users, collabs, post reminders (7 AM).
+  With Instagram connected: scheduled auto-posting, Reels from the app, a comments inbox, audience, and
+  Story stats saved before they vanish. Public pages (off until you switch them on under Brand):
+  `/c/<address>` link-in-bio with a review-request form, and `/c/<address>/kit` live media kit.
+- **Posters:** "Poster" (small, credited) on every format with a film (both films on This vs that, a
+  thumbnail per list row, one per carousel slide), and "Full poster" (fills the card). Both need the TMDB key
+  and are off in commercial mode.
+- **Windows app** (`desktop/`, Electron): the live app in its own window, wide studio layout, images and
+  Reels saved to `Pictures\Review studio`, keyboard shortcuts. See `desktop/README.md`.
+- **Scheduled posting** needs an outside scheduler (Vercel's free cron runs once a day): on cron-job.org,
+  call `https://<your app>/api/cron-ig?secret=<WATER_NOTIFY_SECRET>` every 10–15 minutes. It also rides
+  along on `/api/notify-water`. A post goes out on the first run after its time.
 - **Streaming check:** apps you pay for vs what you watched on them in 90 days (on Shows).
 - **Sunday summary** push, a "coming up" card on Home, CSV export from Search, more app-icon shortcuts.
 - **Cards, smarter:** reward % per category, points & expiry, annual-fee waiver progress, and
@@ -124,7 +140,8 @@ Next.js (pages router) + Postgres on Neon, deployed on Vercel — all on free ti
 | `DATABASE_URL` | yes | Neon Postgres connection string (set automatically by the Vercel ↔ Neon integration). |
 | `CRON_SECRET` | yes, for cron jobs | Any long random string. Vercel sends it to cron endpoints automatically; without it the daily jobs refuse to run. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | for push | Generate with `npx web-push generate-vapid-keys`. |
-| `WATER_NOTIFY_SECRET` | for water reminders | Shared secret for `/api/notify-water?secret=…`. |
+| `WATER_NOTIFY_SECRET` | for water reminders, scheduled Instagram posts | Shared secret for `/api/notify-water?secret=…` and `/api/cron-ig?secret=…`. |
+| `APP_HOST` | no | Public address Instagram fetches scheduled images from (defaults to Vercel's production domain). |
 | `OMDB_API_KEY`, `FANART_API_KEY`, `OPENSUBTITLES_API_KEY`, `YOUTUBE_API_KEY`, `TRAKT_CLIENT_ID` | optional | Free keys for extra movie info; see `.env.example`. Each feature stays hidden until its key is set. |
 | `AUTH_SECRET` | no | Session signing secret. If unset, one is generated and stored in the database. |
 | `TMDB_API_KEY` | no | Free key from themoviedb.org (v3 key or v4 read token) for real movie posters. Without it, posters are generated tiles. |

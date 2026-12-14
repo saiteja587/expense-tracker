@@ -9,6 +9,8 @@ import { LIFE_KINDS } from "../../lib/life";
 import * as movieApis from "../../lib/movieApis";
 import * as freeApis from "../../lib/freeApis";
 import * as ig from "../../lib/instagram";
+import { personRanking, pairIdeas, slugOk } from "../../lib/channelMore";
+import { saveStoryStats } from "../../lib/igSchedule";
 import { MOODS, COMPANY, PROVIDER_IDS, pickTonight, tasteMatch, starsOf } from "../../lib/movieLab";
 import { userOttApps } from "../../lib/movieStats";
 import { mapMovie, mapExpense } from "../../lib/ledger";
@@ -435,6 +437,58 @@ export default async function handler(req, res) {
         const streaming = (await inBatches(older, 5, async (f) => { const d = await safe(tmdbApi.movieDetails(f.tmdbId)); return d?.providers?.stream?.length ? { tmdbId: f.tmdbId, title: f.title, on: d.providers.stream.slice(0, 2).map((p) => p.name) } : null; })).filter(Boolean).slice(0, 6);
         return res.status(200).json({ releases: releases.map((f) => ({ tmdbId: f.tmdbId, title: f.title, releaseDate: f.releaseDate, language: f.language })), streaming });
       }
+      // Posters for card titles (films, or series with tv=1), best title match first.
+      if (type === "posters") {
+        if (!tmdbApi.hasTmdb()) return res.status(200).json({ posters: {} });
+        const titles = [...new Set(String(req.query.titles || "").split("\n").map((t) => t.trim()).filter(Boolean))].slice(0, 12);
+        const posters = {};
+        await inBatches(titles, 4, async (t) => {
+          const list = (await safe(req.query.tv === "1" ? tmdbApi.searchTv(t.slice(0, 120)) : tmdbApi.searchMovies(t.slice(0, 120)))) || [];
+          const hit = list.find((m) => m.poster && m.title.toLowerCase() === t.toLowerCase()) || list.find((m) => m.poster);
+          if (hit) posters[t.toLowerCase()] = hit.poster.replace(/\/w\d+\//, "/w342/");
+        });
+        return res.status(200).json({ posters });
+      }
+      // Comments on your latest posts (needs the comments permission on the token).
+      if (type === "ig-comments") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        try { return res.status(200).json({ comments: await ig.recentComments(8) }); } catch (e) { return err(res, `Instagram: ${e.message}`, 502); }
+      }
+      // Who follows you: kept for 12 hours (also shown on the media kit).
+      if (type === "ig-audience") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const was = JSON.parse((await db.getSetting("ig_audience")) || "null");
+        if (was && Date.now() - was.at < 12 * 3600000 && req.query.fresh !== "1") return res.status(200).json(was);
+        const a = { ...(await ig.audience()), at: Date.now() };
+        await db.setSetting("ig_audience", JSON.stringify(a));
+        return res.status(200).json(a);
+      }
+      // Every film of an actor/director in your diary, your best first.
+      if (type === "person-ranking") {
+        if (!tmdbApi.hasTmdb()) return err(res, "Needs the TMDB key");
+        const p = await safe(tmdbApi.searchPerson(String(req.query.name || "").trim().slice(0, 80)));
+        if (!p) return res.status(200).json({ person: null, items: "" });
+        const films = (await safe(tmdbApi.personMovies(p.id))) || [];
+        const diary = (await db.listMovies(uid)).map((m) => ({ ...mapMovie(m), tmdbId: m.tmdb_id }));
+        return res.status(200).json({ person: p.name, items: personRanking(films, diary).slice(0, 10).join("\n") });
+      }
+      // "If you liked X, watch Y": one unseen recommendation per film you loved.
+      if (type === "pair-ideas") {
+        if (!tmdbApi.hasTmdb()) return err(res, "Needs the TMDB key");
+        const diary = (await db.listMovies(uid)).map((m) => ({ ...mapMovie(m), tmdbId: m.tmdb_id }));
+        const loved = [...new Map(diary.filter((m) => m.tmdbId > 0 && (m.rating >= 4 || m.myTake === "loved")).sort((a, b) => (b.rating || 0) - (a.rating || 0)).map((m) => [m.tmdbId, m])).values()].slice(0, 8);
+        const recs = {};
+        await inBatches(loved, 4, async (m) => { const d = await safe(tmdbApi.movieDetails(m.tmdbId)); recs[m.tmdbId] = d?.recommendations || []; });
+        return res.status(200).json({ items: pairIdeas(loved, recs, diary.map((m) => m.tmdbId)) });
+      }
+      // TMDB users' ratings for films you've reviewed (scoring habits; private).
+      if (type === "score-crowd") {
+        if (!tmdbApi.hasTmdb()) return res.status(200).json({ crowd: {} });
+        const posts = (await db.listLife(uid, ["review_post"])).map((x) => (typeof x.data === "string" ? JSON.parse(x.data || "{}") : x.data)).filter((p) => p.tmdbId > 0 && p.title);
+        const crowd = {};
+        await inBatches([...new Map(posts.map((p) => [p.tmdbId, p])).values()].slice(0, 40), 6, async (p) => { const d = await safe(tmdbApi.movieDetails(p.tmdbId)); if (d?.rating) crowd[p.title.toLowerCase()] = d.rating; });
+        return res.status(200).json({ crowd });
+      }
       if (type === "film-facts") {
         const facts = await safe(movieApis.filmFacts(String(req.query.title || "").slice(0, 120), String(req.query.year || "").slice(0, 4)));
         return res.status(200).json({ facts: facts || null });
@@ -618,6 +672,12 @@ export default async function handler(req, res) {
 
       if (type === "life") {
         const id = body.id ? parseInt(body.id, 10) : null;
+        // A public page address belongs to one person.
+        if (body.kind === "ig_brand" && body.data?.slug) {
+          if (!slugOk(body.data.slug)) return err(res, "Page address: 3–40 small letters, numbers, dots, dashes or underscores");
+          const taken = await db.findBrandBySlug(body.data.slug);
+          if (taken && taken.uid !== uid) return err(res, "That page address is taken");
+        }
         const item = await db.saveLife(uid, id, { kind: body.kind, refId: body.refId, date: body.date, data: body.data || {}, photo: body.photo, vault: body.vault });
         if (!item) return err(res, "Not found", 404);
         return res.status(id ? 200 : 201).json({ item });
@@ -841,25 +901,80 @@ export default async function handler(req, res) {
           updated++;
         }
         if (!mapped.some((x) => x.kind === "followers" && x.date === today)) await db.saveLife(uid, null, { kind: "followers", date: today, data: { count: a.followers_count || 0 } });
+        await saveStoryStats().catch((e) => console.error("[ig-sync] stories:", e.message));
         return res.status(200).json({ updated, found: posts.length, followers: a.followers_count, unmatched: posts.length - updated });
       }
       if (type === "ig-image") {
         if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
-        const data = String(body.data || "").replace(/^data:image\/jpeg;base64,/, "");
+        const mime = body.mime === "video/mp4" ? "video/mp4" : "image/jpeg";
+        const data = String(body.data || "").replace(/^data:(image\/jpeg|video\/mp4);base64,/, "");
         if (!/^[A-Za-z0-9+/=]+$/.test(data) || data.length > 3_000_000) return err(res, "That image can't be sent");
         const token = crypto.randomBytes(24).toString("hex");
-        await db.saveIgImage(uid, token, data);
+        await db.saveIgImage(uid, token, data, { mime, keep: !!body.keep });
         const host = req.headers["x-forwarded-host"] || req.headers.host;
         return res.status(201).json({ token, url: `https://${host}/api/ig-image?t=${token}` });
+      }
+      // The rest of a video, in pieces of up to 3MB.
+      if (type === "ig-image-append") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const token = String(body.token || ""), data = String(body.data || "");
+        if (!/^[a-f0-9]{48}$/.test(token) || !/^[A-Za-z0-9+/=]+$/.test(data) || data.length > 3_000_000) return err(res, "That video can't be sent");
+        if (!(await db.appendIgImage(uid, token, data))) return err(res, "That video is too big for the app to post; share it instead");
+        return res.status(200).json({ ok: true });
+      }
+      // Instagram is still processing a Reel: check, and publish once it's ready.
+      if (type === "ig-publish-check") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const container = String(body.container || "");
+        const tokens = (Array.isArray(body.tokens) ? body.tokens : []).map(String).filter((t) => /^[a-f0-9]{48}$/.test(t)).slice(0, 10);
+        if (!/^\d{5,40}$/.test(container)) return err(res, "Unknown post");
+        const status = await ig.containerStatus(container);
+        if (status === "ERROR" || status === "EXPIRED") { await db.deleteIgImages(uid, tokens); return err(res, "Instagram couldn't process the video", 502); }
+        if (status !== "FINISHED") return res.status(200).json({ pending: container });
+        try { return res.status(200).json(await ig.publishContainer(container)); } finally { await db.deleteIgImages(uid, tokens); }
+      }
+      // Schedule a post: its images stay on the server until it goes out.
+      if (type === "ig-schedule" || type === "ig-unschedule") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const id = parseInt(body.id, 10);
+        const row = (await db.listLife(uid, ["review_post"])).find((x) => x.id === id);
+        if (!row) return err(res, "Save the post first", 404);
+        const data = typeof row.data === "string" ? JSON.parse(row.data || "{}") : row.data;
+        const old = String(data.igTokens || "").split(",").filter(Boolean);
+        const date = (row.item_date instanceof Date ? row.item_date.toISOString() : String(row.item_date || "")).slice(0, 10);
+        if (type === "ig-unschedule") {
+          await db.deleteIgImages(uid, old);
+          const item = await db.saveLife(uid, id, { kind: "review_post", date, data: { ...data, autoPost: false, igTokens: "", igContainer: "", autoError: "" } });
+          return res.status(200).json({ item });
+        }
+        const tokens = (Array.isArray(body.tokens) ? body.tokens : []).map(String).filter((t) => /^[a-f0-9]{48}$/.test(t)).slice(0, 10);
+        if (!tokens.length) return err(res, "No images to post");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(body.planOn || ""))) return err(res, "Pick the day to post");
+        const kind = ["feed", "story", "carousel", "reel"].includes(body.kind) ? body.kind : "feed";
+        await db.setIgImagesKeep(uid, tokens);
+        await db.deleteIgImages(uid, old.filter((t) => !tokens.includes(t)));
+        const item = await db.saveLife(uid, id, { kind: "review_post", date, data: { ...data, autoPost: true, planOn: body.planOn, planTime: body.planTime || "", igKind: kind, igTokens: tokens.join(","), captionText: String(body.caption || "").slice(0, 2200), igContainer: "", autoError: "" } });
+        return res.status(200).json({ item });
+      }
+      if (type === "ig-reply") {
+        if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
+        const id = String(body.id || ""), message = String(body.message || "").trim().slice(0, 2000);
+        if (!/^\d{5,40}$/.test(id) || !message) return err(res, "Write a reply");
+        try { await ig.replyToComment(id, message); } catch (e) { return err(res, `Instagram: ${e.message}`, 502); }
+        return res.status(200).json({ ok: true });
       }
       if (type === "ig-publish") {
         if (!ig.igConfigured() || !user.is_owner) return err(res, "Instagram isn't connected");
         const tokens = (Array.isArray(body.tokens) ? body.tokens : []).map(String).filter((t) => /^[a-f0-9]{48}$/.test(t)).slice(0, 10);
         if (!tokens.length) return err(res, "No images to post");
-        const kind = ["feed", "story", "carousel"].includes(body.kind) ? body.kind : "feed";
+        const kind = ["feed", "story", "carousel", "reel"].includes(body.kind) ? body.kind : "feed";
         const host = req.headers["x-forwarded-host"] || req.headers.host;
+        const urls = tokens.map((t) => `https://${host}/api/ig-image?t=${t}`);
+        const caption = String(body.caption || "").slice(0, 2200);
+        // A Reel takes a while to process: the phone checks back (ig-publish-check).
+        if (kind === "reel") return res.status(200).json({ pending: await ig.createContainer({ urls: urls.slice(0, 1), caption, kind }) });
         try {
-          const r = await ig.publish({ urls: tokens.map((t) => `https://${host}/api/ig-image?t=${t}`), caption: String(body.caption || "").slice(0, 2200), kind });
+          const r = await ig.publish({ urls, caption, kind });
           return res.status(200).json(r);
         } finally {
           await db.deleteIgImages(uid, tokens);
