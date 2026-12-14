@@ -8,6 +8,8 @@ import { mapLife, dueStatus, warrantyEnds, nextOccurrence, vehicleStats, REMIND_
 import { choreNext, medicineDay, pointsExpiring, feeWaiver, taxNudge } from "../../lib/lifePlus";
 import { morningNote } from "../../lib/motivation";
 import { igConfigured, refreshTokenIfDue, account as igAccount } from "../../lib/instagram";
+import { postReminders } from "../../lib/channelMore";
+import { saveStoryStats } from "../../lib/igSchedule";
 import { buildExport } from "./data";
 import { sendToUser } from "../../lib/push";
 import { isAuthorizedCron, rejectCron } from "../../lib/cronAuth";
@@ -38,6 +40,7 @@ export default async function handler(req, res) {
     try {
       if (igConfigured()) {
         await refreshTokenIfDue();
+        await saveStoryStats().catch((e) => console.error("[cron-daily] stories:", e.message));
         const owner = (await listUsers()).find((u) => u.is_owner);
         const a = owner ? await igAccount() : null;
         if (a && !(await listLife(owner.id, ["followers"])).some((x) => String(x.item_date instanceof Date ? x.item_date.toISOString() : x.item_date).slice(0, 10) === local.iso)) {
@@ -177,6 +180,12 @@ async function runForUser(uid, local) {
       }
     }
 
+    try {
+      sentItems.push(...(await channelReminders(uid, today, movies, sendToAllDevices)));
+    } catch (e) {
+      console.error(`[cron-daily] channel reminders for user ${uid} failed:`, e);
+    }
+
     // Watchlist: release-day reminders and "now streaming on your app" alerts.
     if (hasTmdb()) {
       try {
@@ -286,6 +295,19 @@ async function runForUser(uid, local) {
 
 // Letters that open today, the morning note (if switched on), and buddies
 // told when a shared habit has been missed two days running.
+// Instagram reviewers only (they've saved a brand): today's planned post, and
+// films watched yesterday that have no post yet.
+export async function channelReminders(uid, today, movieRows, send) {
+  const items = (await listLife(uid, ["ig_brand", "review_post"])).map(mapLife);
+  if (!items.some((x) => x.kind === "ig_brand")) return [];
+  const out = [];
+  for (const r of postReminders(items.filter((x) => x.kind === "review_post"), movieRows.map(mapMovie), today)) {
+    await send({ title: r.title, body: r.body, url: "/review-studio?tab=plan" });
+    out.push(r.key);
+  }
+  return out;
+}
+
 export async function motivationNotes(uid, today, send) {
   const out = [];
   const items = (await listLife(uid, ["letter", "habit", "habit_log", "goal", "why", "skip"])).map(mapLife);

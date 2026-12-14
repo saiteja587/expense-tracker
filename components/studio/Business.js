@@ -4,8 +4,10 @@ import { useState } from "react";
 import { Trash2, ChevronLeft, ChevronRight } from "lucide-react";
 import { MONEY_KINDS, DEAL_STATUS, channelMoney, dealsSummary } from "../../lib/channel";
 import { financialYear } from "../../lib/money";
+import { COLLAB_STATUS } from "../../lib/channelMore";
 import { fmt, todayISO } from "../../lib/format";
 import { card, fail, H, Field, Chips } from "./Editor";
+import { showToast } from "../../lib/toast";
 
 const row = { display: "flex", alignItems: "center", gap: 8, padding: "7px 0", borderTop: "1px solid var(--line)", fontSize: 13.5 };
 const INCOME = ["sponsorship", "promotion", "free_ticket", "affiliate", "other"], COSTS = ["ticket", "gear", "software", "other"];
@@ -94,11 +96,63 @@ function Deals({ life }) {
   );
 }
 
-export default function Business({ life, onNew }) {
+// Other creators: who you'd like to work with, and joint post ideas.
+function Collabs({ life }) {
+  const [f, setF] = useState(null);
+  const list = life.of("collab").sort((a, b) => Object.keys(COLLAB_STATUS).indexOf(a.status || "idea") - Object.keys(COLLAB_STATUS).indexOf(b.status || "idea"));
+  async function save(e) {
+    e.preventDefault();
+    try { await life.save({ kind: "collab", id: f.id, data: { handle: f.handle.replace(/^@/, ""), name: f.name, status: f.status, idea: f.idea, planOn: f.planOn, link: f.link } }); setF(null); } catch (err) { fail(err); }
+  }
+  return (
+    <section className="card" style={card} aria-label="Collabs">
+      <H sub="Creators you've worked with or want to, and what you'd post together.">Collabs</H>
+      {list.map((c) => (
+        <div key={c.id} style={row}>
+          <button type="button" onClick={() => setF({ handle: "", name: "", idea: "", planOn: "", link: "", status: "idea", ...c })} style={{ flex: 1, textAlign: "left", background: "none", border: "none", padding: 0, color: "inherit", cursor: "pointer", fontSize: 13.5 }}>
+            <b>@{c.handle}</b>{c.name ? ` · ${c.name}` : ""} <span style={{ color: "var(--muted)" }}>· {COLLAB_STATUS[c.status || "idea"]}{c.planOn ? ` · ${c.planOn}` : ""}</span>
+            {c.idea && <div style={{ fontSize: 12.5, color: "var(--text-2)" }}>{c.idea}</div>}
+          </button>
+          <a className="chip" href={`https://instagram.com/${c.handle}`} target="_blank" rel="noopener noreferrer">Open</a>
+          <button type="button" className="icon-btn danger" aria-label={`Remove collab ${c.handle}`} onClick={() => life.remove(c.id, "Remove this collab?")}><Trash2 size={15} /></button>
+        </div>
+      ))}
+      {f ? (
+        <form onSubmit={save} style={{ display: "grid", gap: 8, marginTop: 8 }}>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Field label="Handle"><input aria-label="Creator handle" value={f.handle} onChange={(e) => setF({ ...f, handle: e.target.value.replace(/\s/g, "") })} placeholder="@creator" maxLength={40} /></Field>
+            <Field label="Name"><input aria-label="Creator name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={80} /></Field>
+          </div>
+          <Chips label="Collab status" options={COLLAB_STATUS} value={f.status} onChange={(status) => setF({ ...f, status })} />
+          <Field label="Idea"><textarea aria-label="Collab idea" rows={2} value={f.idea} onChange={(e) => setF({ ...f, idea: e.target.value })} placeholder="e.g. Same film, two verdicts, posted together" maxLength={300} /></Field>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Field label="Post on"><input type="date" aria-label="Collab date" value={f.planOn || ""} onChange={(e) => setF({ ...f, planOn: e.target.value })} /></Field>
+            <Field label="Link"><input aria-label="Collab link" value={f.link || ""} onChange={(e) => setF({ ...f, link: e.target.value })} placeholder="Post link" maxLength={300} /></Field>
+          </div>
+          <div style={{ display: "flex", gap: 8 }}><button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={!f.handle.replace(/^@/, "").trim()}>Save</button><button type="button" className="btn btn-secondary" onClick={() => setF(null)}>Cancel</button></div>
+          <div style={{ fontSize: 11.5, color: "var(--muted)" }}>Posting together? Use Instagram&apos;s Collab invite so the post shows on both profiles.</div>
+        </form>
+      ) : <button type="button" className="chip" style={{ marginTop: 8 }} onClick={() => setF({ handle: "", name: "", idea: "", planOn: "", link: "", status: "idea" })}>Add a creator</button>}
+    </section>
+  );
+}
+
+export default function Business({ life, onNew, brand }) {
+  const slug = brand?.slug;
   return (
     <>
       <Money life={life} />
       <Deals life={life} />
+      <Collabs life={life} />
+      <section className="card" style={card} aria-label="Media kit">
+        <H sub="A page for brands with your followers, reach, engagement, top posts and audience, kept up to date from your stats.">Live media kit</H>
+        {brand?.kitOn && slug ? (
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <a className="btn btn-secondary" href={`/c/${slug}/kit`} target="_blank" rel="noopener noreferrer">Open</a>
+            <button type="button" className="btn btn-secondary" onClick={() => navigator.clipboard?.writeText(`${window.location.origin}/c/${slug}/kit`).then(() => showToast("Link copied", "🔗"), () => {})}>Copy link</button>
+          </div>
+        ) : <div style={{ fontSize: 13, color: "var(--muted)" }}>Turn it on under Brand → Public pages.</div>}
+      </section>
       <section className="card" style={card} aria-label="Rate card">
         <H sub="Followers, reach and engagement from your stats; prices and contact from Brand.">Rate card</H>
         <button type="button" className="btn btn-primary" onClick={() => onNew({ format: "rate", size: "feed", style: "text" })}>Make my rate card</button>

@@ -32,12 +32,13 @@ const TAB_FOR_PATH = {
   "/search": "/me", "/pause": "/me", "/badges": "/me", "/challenges": "/me", "/shared": "/me", "/pay": "/", "/shows": "/movies",
 };
 // Full-screen pages with no nav bar or top bar.
-const IMMERSIVE = new Set(["/wrapped", "/welcome", "/shared/[token]", "/join"]);
+const IMMERSIVE = new Set(["/wrapped", "/welcome", "/shared/[token]", "/join", "/c/[slug]", "/c/[slug]/kit"]);
 // Pages anyone with the link may open without the PIN. They only talk to
 // their own token-scoped API (/api/shared), never to /api/data.
 // /join lets an invited friend create their account (it only uses the
 // public "join" and "invite-check" calls).
-const PUBLIC_PAGES = new Set(["/shared/[token]", "/join"]);
+// /c/<address> (and /kit) are a reviewer's public bio page and media kit (/api/channel).
+const PUBLIC_PAGES = new Set(["/shared/[token]", "/join", "/c/[slug]", "/c/[slug]/kit"]);
 
 export function tabFor(path) {
   return TAB_FOR_PATH[path] || path;

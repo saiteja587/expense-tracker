@@ -1,7 +1,8 @@
 // Studio → Stats: Instagram connection and sync, what works best, the best
 // time to post, and follower growth.
-import { useState } from "react";
-import { apiPost } from "../../lib/api";
+import { useEffect, useState } from "react";
+import { apiGet, apiPost } from "../../lib/api";
+import { scoringHabits, habitsAsStats, GENDERS } from "../../lib/channelMore";
 import { statsSummary, bestTimes, followerTrend, engagement, FORMATS } from "../../lib/channel";
 import { todayISO } from "../../lib/format";
 import { showToast } from "../../lib/toast";
@@ -38,7 +39,7 @@ function Connection({ ig, life, onSynced }) {
           <ol style={{ margin: "6px 0 0", paddingLeft: 20 }}>
             <li>developers.facebook.com → Create app → use case &quot;Instagram API with Instagram Login&quot;.</li>
             <li>Add your Instagram account as a tester and accept the invite in Instagram.</li>
-            <li>Generate a token with instagram_business_basic, …_manage_insights and …_content_publish.</li>
+            <li>Generate a token with instagram_business_basic, …_manage_insights, …_content_publish and …_manage_comments (for the comments inbox).</li>
             <li>Vercel → Settings → Environment Variables: <code>IG_ACCESS_TOKEN</code>, then redeploy.</li>
           </ol>
         </div>
@@ -72,6 +73,59 @@ function Followers({ life }) {
   );
 }
 
+function Audience({ ig }) {
+  const [a, setA] = useState(null);
+  const [error, setError] = useState("");
+  useEffect(() => { if (ig?.connected) apiGet("ig-audience").then(setA, (e) => setError(e.message)); }, [ig?.connected]);
+  if (!ig?.connected) return null;
+  const Block = ({ title, rows, label = (k) => k }) => rows?.length ? <div style={{ marginTop: 8 }}><div className="field-label">{title}</div>{rows.slice(0, 5).map((r) => <div key={r.key} style={row}><span>{label(r.key)}</span><span>{r.pct}%</span></div>)}</div> : null;
+  const empty = a && !a.age.length && !a.gender.length && !a.city.length;
+  return (
+    <section className="card" style={card} aria-label="Audience">
+      <H sub="Who follows you. Also shown on your media kit.">Audience</H>
+      {!a && !error && <div style={{ fontSize: 13, color: "var(--muted)" }}>Loading…</div>}
+      {error && <div style={{ fontSize: 13, color: "var(--danger)" }}>{error}</div>}
+      {empty && <div style={{ fontSize: 13, color: "var(--muted)" }}>Instagram shares this once you have 100 followers.</div>}
+      {a && !empty && <><Block title="Age" rows={a.age} /><Block title="Gender" rows={a.gender} label={(k) => GENDERS[k] || k} /><Block title="Top cities" rows={a.city} /></>}
+    </section>
+  );
+}
+
+function Stories({ life, ig }) {
+  const list = [...life.of("story_stat")].sort((a, b) => `${b.date} ${b.time}`.localeCompare(`${a.date} ${a.time}`)).slice(0, 12);
+  if (!ig?.connected && !list.length) return null;
+  const avgReach = list.length ? Math.round(list.reduce((s, x) => s + (x.reach || 0), 0) / list.length) : 0;
+  return (
+    <section className="card" style={card} aria-label="Story stats">
+      <H sub="Saved automatically while each Story is up (by the scheduler, Sync, and the morning job).">Stories{list.length ? ` · ${n(avgReach)} avg reach` : ""}</H>
+      {!list.length && <div style={{ fontSize: 13, color: "var(--muted)" }}>None saved yet. Post a Story, then press Sync within 24 hours.</div>}
+      {list.map((s) => <div key={s.id} style={row}><span>{s.date} {s.time}{s.permalink ? <> · <a href={s.permalink} target="_blank" rel="noopener noreferrer">open</a></> : ""}</span><span>{n(s.reach)} reach · {n(s.replies)} replies · {n(s.shares)} shares</span></div>)}
+    </section>
+  );
+}
+
+function Scoring({ posts, onOpen }) {
+  const [crowd, setCrowd] = useState({});
+  useEffect(() => { apiGet("score-crowd").then((d) => setCrowd(d.crowd || {})).catch(() => {}); }, []);
+  const h = scoringHabits(posts, crowd);
+  return (
+    <section className="card" style={card} aria-label="Scoring habits">
+      <H sub="Keeps your scores consistent, and makes a good post too.">Your scoring habits</H>
+      {!h ? <div style={{ fontSize: 13, color: "var(--muted)" }}>Score at least 3 reviews to see this.</div> : (<>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8, textAlign: "center", marginBottom: 8 }}>
+          {[["Average", `${h.average}/10`], ["Spread", `±${h.spread}`], ["Vs TMDB users", h.vsCrowd != null ? `${h.vsCrowd > 0 ? "+" : ""}${h.vsCrowd}` : "—"]].map(([l, v]) => <div key={l}><div className="lora tabnum" style={{ fontSize: 20, fontWeight: 700 }}>{v}</div><div style={{ fontSize: 11.5, color: "var(--muted)" }}>{l}</div></div>)}
+        </div>
+        <div style={{ display: "flex", gap: 6, alignItems: "flex-end", height: 60, marginBottom: 4 }} aria-label="Score spread">
+          {h.buckets.map((b) => { const max = Math.max(...h.buckets.map((x) => x.count)) || 1; return <div key={b.label} style={{ flex: 1, textAlign: "center", fontSize: 11 }}><div style={{ height: (b.count / max) * 44, background: "var(--accent-solid)", borderRadius: 4, marginBottom: 2 }} />{b.label}</div>; })}
+        </div>
+        {h.vsCrowd != null && <div style={{ fontSize: 13 }}>You score {Math.abs(h.vsCrowd)} {h.vsCrowd >= 0 ? "higher" : "lower"} than TMDB users on average ({h.compared} films).{h.kinder && h.kinder.diff > 1 ? ` Kindest: ${h.kinder.title} (+${h.kinder.diff}).` : ""}{h.harsher && h.harsher.diff < -1 ? ` Harshest: ${h.harsher.title} (${h.harsher.diff}).` : ""}</div>}
+        {h.note && <div style={{ fontSize: 12.5, color: "var(--warn)", marginTop: 4 }}>{h.note}</div>}
+        <button type="button" className="chip" style={{ marginTop: 8 }} onClick={() => onOpen({ format: "year", heading: "How I score films", items: habitsAsStats(h), size: "feed", style: "text" })}>Make a post from this</button>
+      </>)}
+    </section>
+  );
+}
+
 export default function Stats({ life, posts, ig, onOpen }) {
   const s = statsSummary(posts);
   const times = bestTimes(posts);
@@ -80,6 +134,7 @@ export default function Stats({ life, posts, ig, onOpen }) {
     <>
       <Connection ig={ig} life={life} />
       <Followers life={life} />
+      <Audience ig={ig} />
       <section className="card" style={card} aria-label="What works">
         <H sub="Engagement = likes + comments + saves + shares.">What works</H>
         {!s ? <div style={{ fontSize: 13, color: "var(--muted)" }}>Add numbers to a few posted reviews (or sync) to see this.</div> : (<>
@@ -94,6 +149,8 @@ export default function Stats({ life, posts, ig, onOpen }) {
         <H sub="From your own posts; needs at least two in a slot.">Best time to post</H>
         {times.length ? times.map((x) => <div key={x.when} style={row}><span>{x.when}</span><span>{n(x.avgEngagement)} avg · {x.posts} posts</span></div>) : <div style={{ fontSize: 13, color: "var(--muted)" }}>Not enough posts with a date and time yet.</div>}
       </section>
+      <Stories life={life} ig={ig} />
+      <Scoring posts={posts} onOpen={onOpen} />
       <section className="card" style={card} aria-label="Posts">
         <H>Posted</H>
         {posts.filter((p) => p.posted).sort((a, b) => (b.postedOn || "").localeCompare(a.postedOn || "")).slice(0, 15).map((p) => (
