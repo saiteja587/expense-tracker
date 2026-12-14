@@ -9,7 +9,7 @@ import { makeReel, canMakeReel, blobToBase64, REEL_MAX_BYTES } from "../../lib/r
 import { localHHMM } from "../../lib/dates";
 import { todayISO } from "../../lib/format";
 import { showToast } from "../../lib/toast";
-import { card, fail, H, Field, Chips } from "./Editor";
+import { fail, Field, Group, Chips } from "./Editor";
 
 const num = (v) => (v === "" ? "" : Math.min(10, Math.max(0, parseFloat(v) || 0)));
 const verdictOptions = Object.fromEntries(Object.entries(VERDICTS).map(([k, v]) => [k, `${v.emoji} ${v.en}`]));
@@ -115,6 +115,44 @@ export function MoreFormatFields({ fmt, r, setR, pickMovie, posts }) {
   }
 }
 
+// ---- Poster picker: TMDB's posters and stills for the film, or your own image --------------
+export function PosterPicker({ title, tmdbId, tv, value, onPick, onUpload, ownSrc }) {
+  const [opts, setOpts] = useState(null);
+  const [kind, setKind] = useState("posters");
+  useEffect(() => {
+    if (!title?.trim() && !tmdbId) { setOpts({ posters: [], backdrops: [] }); return; }
+    let live = true;
+    setOpts(null);
+    const t = setTimeout(() => apiGet("poster-options", { id: tmdbId ? String(tmdbId) : "", title: title || "", tv: tv ? "1" : "" })
+      .then((d) => live && setOpts(d), () => live && setOpts({ posters: [], backdrops: [], error: true })), 500);
+    return () => { live = false; clearTimeout(t); };
+  }, [title, tmdbId, tv]);
+  const list = opts?.[kind] || [];
+  const tile = (selected) => ({ flexShrink: 0, padding: 0, border: selected ? "3px solid var(--accent-solid)" : "3px solid transparent", borderRadius: 10, background: "none", cursor: "pointer", overflow: "hidden" });
+  return (
+    <div style={{ display: "grid", gap: 8 }} aria-label="Choose a poster">
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+        <span className="field-label">Choose the image</span>
+        <Chips label="Poster kind" options={{ posters: `Posters${opts ? ` (${opts.posters.length})` : ""}`, backdrops: `Stills${opts ? ` (${opts.backdrops.length})` : ""}` }} value={kind} onChange={setKind} />
+      </div>
+      <div className="h-scroll" data-no-tab-swipe="1" style={{ gap: 8, paddingBottom: 4 }}>
+        <label style={{ ...tile(value === "own"), width: kind === "posters" ? 84 : 150, height: 126, display: "grid", placeItems: "center", background: "var(--surface-2)", fontSize: 12, textAlign: "center", color: "var(--text-2)" }}>
+          {ownSrc ? <img src={ownSrc} alt="Your image" style={{ width: "100%", height: "100%", objectFit: "cover" }} /> : <span>⬆️<br />Upload<br />my own</span>}
+          <input type="file" accept="image/*" aria-label="Upload my own poster" style={{ display: "none" }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onUpload(f); }} />
+        </label>
+        {list.map((p) => (
+          <button key={p.url} type="button" aria-label={`Use this ${kind === "posters" ? "poster" : "still"}${p.lang ? ` (${p.lang})` : ""}`} aria-pressed={value === p.url} style={tile(value === p.url)} onClick={() => onPick(p.url)}>
+            <img src={p.thumb} alt="" loading="lazy" style={{ display: "block", height: 120, width: kind === "posters" ? 80 : 213, objectFit: "cover" }} />
+          </button>
+        ))}
+      </div>
+      <div style={{ fontSize: 12, color: "var(--muted)" }}>
+        {!opts ? "Looking for posters…" : opts.error ? "Couldn't load posters right now." : !opts.posters.length && !opts.backdrops.length ? `No posters found for "${title || ""}" on TMDB. Check the spelling (pick it from your diary list), or upload your own.` : "Tap one to use it. Telugu posters are shown first when TMDB has them."}
+      </div>
+    </div>
+  );
+}
+
 // ---- Hook (caption's first line) ------------------------------------------------------------
 export function HookField({ r, setR, lang }) {
   const ideas = r.title ? hookIdeas(r, lang === "te" ? "te" : "en") : [];
@@ -130,7 +168,7 @@ export function HookField({ r, setR, lang }) {
 // ---- Hashtag sets -------------------------------------------------------------------------------
 export function TagSetPicker({ sets, value, onChange }) {
   if (!sets.length) return <div style={{ fontSize: 12, color: "var(--muted)" }}>Save hashtag sets under Brand to swap them in here.</div>;
-  return <Field label="Hashtags"><Chips label="Hashtag set" options={{ "": "Default", ...Object.fromEntries(sets.map((s) => [s.name, `#${s.name}`])) }} value={value || ""} onChange={onChange} /></Field>;
+  return <Group label="Hashtags"><Chips label="Hashtag set" options={{ "": "Default", ...Object.fromEntries(sets.map((s) => [s.name, `#${s.name}`])) }} value={value || ""} onChange={onChange} /></Group>;
 }
 
 // ---- Other apps ---------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 // week, stats, channel money and brand deals, community tools, and a press
 // kit. Commercial mode keeps studio posters and TMDB data off public cards.
 import { useEffect, useMemo, useState } from "react";
-import { Instagram, Trash2, Pencil } from "lucide-react";
+import { Instagram, Trash2 } from "lucide-react";
 import { useLife } from "../lib/useLife";
 import { apiGet } from "../lib/api";
 import { mapMovie } from "../lib/ledger";
@@ -12,7 +12,7 @@ import { tagsOf, slugFrom } from "../lib/channelMore";
 import { fileToCompressedDataUrl } from "../lib/receiptImage";
 import { todayISO } from "../lib/format";
 import { showToast } from "../lib/toast";
-import Editor, { card, fail, H, Field, Chips } from "../components/studio/Editor";
+import Editor, { card, fail, H, Field, Group, Chips } from "../components/studio/Editor";
 import Plan from "../components/studio/Plan";
 import Stats from "../components/studio/Stats";
 import Business from "../components/studio/Business";
@@ -22,7 +22,13 @@ import PageHeader, { Loading, pageStyle } from "../components/PageHeader";
 const BRAND_FIELDS = [...Object.keys(DEFAULT_BRAND), "niche", "email", "rates", "pageOn", "kitOn", "kitRates", "slug", "bio", "links", "mix", "weeklyTarget"];
 const pickFields = (o, fs) => Object.fromEntries(fs.filter((k) => o[k] !== undefined && o[k] !== null && o[k] !== "").map((k) => [k, o[k]]));
 const KINDS = ["review_post", "press_image", "ig_brand", "idea", "request", "deal", "chan_money", "followers", "reply", "duel", "tagset", "story_stat", "collab"];
-const TABS = [["posts", "📝 Posts"], ["plan", "🗓️ Plan"], ["stats", "📈 Stats"], ["business", "💼 Business"], ["community", "💬 Community"], ["brand", "🎨 Brand"], ["press", "🗂️ Press kit"]];
+// Four tabs; the less-used sections live under More.
+const MAIN_TABS = [["posts", "📝 Posts"], ["plan", "🗓️ Plan"], ["stats", "📈 Stats"], ["more", "☰ More"]];
+const MORE_TABS = [["brand", "🎨 Brand", "Handle, colours, public pages, hashtag sets"], ["business", "💼 Business", "Money, brand deals, collabs, media kit"], ["community", "💬 Community", "Comments, reply templates, giveaways"], ["press", "🗂️ Press kit", "Official images you have permission for"]];
+const TABS = [...MAIN_TABS, ...MORE_TABS];
+const FILTERS = [["all", "All"], ["draft", "Drafts"], ["planned", "Planned"], ["posted", "Posted"]];
+const statusOf = (p) => (p.posted ? "posted" : p.autoPost || p.planOn ? "planned" : "draft");
+const PILL = { posted: ["Posted", "var(--success-bg)", "var(--success)"], planned: ["Planned", "rgba(var(--accent-rgb), .15)", "var(--accent-solid)"], draft: ["Draft", "var(--surface-2)", "var(--muted)"] };
 
 function Brand({ life, brand }) {
   const [f, setF] = useState(brand);
@@ -43,11 +49,11 @@ function Brand({ life, brand }) {
         <Field label="Accent"><input type="color" value={f.accent} onChange={(e) => setF({ ...f, accent: e.target.value })} style={{ width: 70, height: 40, padding: 2 }} /></Field>
         <Field label="Background"><input type="color" value={f.bg} onChange={(e) => setF({ ...f, bg: e.target.value })} style={{ width: 70, height: 40, padding: 2 }} /></Field>
       </div>
-      <Field label="Font"><Chips label="Font" options={{ serif: "Classic", sans: "Clean", mono: "Typewriter" }} value={f.font} onChange={(font) => setF({ ...f, font })} /></Field>
+      <Group label="Font"><Chips label="Font" options={{ serif: "Classic", sans: "Clean", mono: "Typewriter" }} value={f.font} onChange={(font) => setF({ ...f, font })} /></Group>
       <Field label="What your channel is about"><input aria-label="Niche" value={f.niche || ""} onChange={(e) => setF({ ...f, niche: e.target.value })} placeholder="Telugu & Hindi film reviews, no spoilers" maxLength={100} /></Field>
       <Field label="Business email"><input aria-label="Business email" type="email" value={f.email || ""} onChange={(e) => setF({ ...f, email: e.target.value })} maxLength={100} /></Field>
       <Field label="Your rates, one per line (for the rate card)"><textarea aria-label="Rates" rows={3} value={f.rates || ""} onChange={(e) => setF({ ...f, rates: e.target.value })} placeholder={"Feed post: ₹3,000\nStory: ₹1,000\nReel: ₹5,000"} maxLength={400} /></Field>
-      <Field label="Card language"><Chips label="Card language" options={{ en: "English", te: "తెలుగు" }} value={f.cardLang} onChange={(cardLang) => setF({ ...f, cardLang })} /></Field>
+      <Group label="Card language"><Chips label="Card language" options={{ en: "English", te: "తెలుగు" }} value={f.cardLang} onChange={(cardLang) => setF({ ...f, cardLang })} /></Group>
       <label style={{ display: "flex", gap: 10, alignItems: "flex-start", fontSize: 13.5 }}>
         <input type="checkbox" checked={!!f.commercial} onChange={(e) => setF({ ...f, commercial: e.target.checked })} style={{ width: 20, height: 20, marginTop: 2 }} />
         <span><b>Commercial mode</b><span style={{ display: "block", color: "var(--muted)", fontSize: 12.5 }}>For a channel that earns money. No studio posters and no TMDB data on cards; facts come from Wikidata (free for any use). Your photos and press-kit images you have permission for still work.</span></span>
@@ -145,6 +151,7 @@ function PressKit({ life }) {
 
 export default function ReviewStudio() {
   const life = useLife(KINDS);
+  const [filter, setFilter] = useState("all");
   const [tab, setTab] = useState(() => (typeof window !== "undefined" && TABS.some(([k]) => k === new URLSearchParams(window.location.search).get("tab")) ? new URLSearchParams(window.location.search).get("tab") : "posts"));
   const [editing, setEditing] = useState(null);
   const [movies, setMovies] = useState([]);
@@ -170,24 +177,44 @@ export default function ReviewStudio() {
       <PageHeader back="/movies" backLabel="Movies" icon={<Instagram size={22} color="var(--accent-solid)" />} title="Review studio" sub="Plan, make and track your Instagram posts." />
       {editing ? <Editor key={editing.id || editing._k || "new"} life={life} brand={brand} draft={editing} movies={movies} posts={posts} ig={ig} onDone={() => setEditing(null)} onNew={open} /> : (
         <>
-          <div className="h-scroll" data-no-tab-swipe="1" role="tablist" aria-label="Studio" style={{ gap: 6, marginBottom: 16 }}>
-            {TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip${tab === k ? " active" : ""}`} style={{ flexShrink: 0 }} onClick={() => setTab(k)}>{l}</button>)}
+          <div className="h-scroll" data-no-tab-swipe="1" role="tablist" aria-label="Studio" style={{ gap: 6, marginBottom: 12 }}>
+            {MAIN_TABS.map(([k, l]) => { const on = k === "more" ? MORE_TABS.some(([m]) => m === tab) || tab === "more" : tab === k; return <button key={k} type="button" role="tab" aria-selected={on} className={`chip${on ? " active" : ""}`} style={{ flexShrink: 0, padding: "9px 16px" }} onClick={() => setTab(k)}>{l}</button>; })}
           </div>
-          {tab === "posts" && (
-            <section className="card" style={card} aria-label="Posts">
-              <div style={{ display: "flex", justifyContent: "space-between" }}><H sub={`${posts.filter((p) => p.posted).length} posted · ${posts.filter((p) => !p.posted).length} drafts`}>Posts</H><button type="button" className="chip active" onClick={() => open(fresh())}>New post</button></div>
-              {!brand.handle && <div style={{ fontSize: 13, marginBottom: 8 }}>Tip: set your handle under Brand so it&apos;s on every card.</div>}
-              {brand.commercial && <div style={{ fontSize: 12.5, color: "var(--success)", marginBottom: 8 }}>Commercial mode is on: no studio posters or TMDB data on cards.</div>}
-              {posts.length === 0 && <div style={{ fontSize: 13, color: "var(--muted)" }}>No posts yet. Tap New post, or use 📸 on a film in your Movies diary.</div>}
-              {[...posts].sort((a, b) => (a.posted - b.posted) || (b.planOn || b.date || "").localeCompare(a.planOn || a.date || "")).map((p) => (
-                <div key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 0", borderTop: "1px solid var(--line)" }}>
-                  <div style={{ flex: 1, fontSize: 14 }}>{(p.format || "review") === "review" ? VERDICTS[p.verdict]?.emoji : FORMATS[p.format]?.emoji} <b>{p.title || p.heading || FORMATS[p.format || "review"]?.label}</b>{p.score ? ` · ${p.score}/10` : ""}{p.paid ? " · #ad" : ""}<div style={{ fontSize: 12, color: p.autoError ? "var(--danger)" : "var(--muted)" }}>{p.posted ? (p.link ? <a href={p.link} target="_blank" rel="noopener noreferrer">Posted ↗</a> : "Posted") : p.autoPost ? `⏰ Auto-posts ${p.planOn}${p.planTime ? ` ${p.planTime}` : ""}` : p.autoError ? "Auto-post failed" : p.planOn ? `Planned for ${p.planOn}` : "Draft"} · {FORMATS[p.format || "review"]?.label}{p.reel ? " · Reel" : ""}{p.public ? " · 🔗" : ""}</div></div>
-                  <button type="button" className="icon-btn" aria-label={`Edit ${p.title || p.heading || "post"}`} onClick={() => open(p)}><Pencil size={16} /></button>
-                  <button type="button" className="icon-btn danger" aria-label={`Delete ${p.title || p.heading || "post"}`} onClick={() => life.remove(p.id, "Delete this post?")}><Trash2 size={16} /></button>
-                </div>
-              ))}
-            </section>
+          {(tab === "more" || MORE_TABS.some(([m]) => m === tab)) && (
+            tab === "more" ? (
+              <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))" }}>
+                {MORE_TABS.map(([k, l, d]) => <button key={k} type="button" role="tab" aria-selected={false} className="format-tile" onClick={() => setTab(k)}><b style={{ fontSize: 15 }}>{l}</b><span>{d}</span></button>)}
+              </div>
+            ) : (
+              <div role="tablist" aria-label="More" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+                <button type="button" className="chip" onClick={() => setTab("more")}>← More</button>
+                {MORE_TABS.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={tab === k} className={`chip${tab === k ? " active" : ""}`} onClick={() => setTab(k)}>{l}</button>)}
+              </div>
+            )
           )}
+          {tab === "posts" && (<>
+            <button type="button" className="btn btn-primary btn-block" style={{ marginBottom: 12, padding: "14px", fontSize: 16 }} onClick={() => open(fresh())}>＋ New post</button>
+            <section className="card" style={card} aria-label="Posts">
+              <H sub={`${posts.filter((p) => p.posted).length} posted · ${posts.filter((p) => !p.posted).length} drafts`}>Your posts</H>
+              {!brand.handle && <div style={{ fontSize: 13, marginBottom: 8 }}>Tip: set your handle under More → Brand so it&apos;s on every card.</div>}
+              {brand.commercial && <div style={{ fontSize: 12.5, color: "var(--success)", marginBottom: 8 }}>Commercial mode is on: no studio posters or TMDB data on cards.</div>}
+              {posts.length > 0 && <div style={{ marginBottom: 6 }}><Chips label="Show" options={Object.fromEntries(FILTERS.map(([k, l]) => [k, `${l}${k === "all" ? "" : ` (${posts.filter((p) => statusOf(p) === k).length})`}`]))} value={filter} onChange={setFilter} /></div>}
+              {posts.length === 0 && <div style={{ fontSize: 13, color: "var(--muted)" }}>No posts yet. Tap New post, or use 📸 on a film in your Movies diary.</div>}
+              {[...posts].filter((p) => filter === "all" || statusOf(p) === filter).sort((a, b) => (a.posted - b.posted) || (b.planOn || b.date || "").localeCompare(a.planOn || a.date || "")).map((p) => {
+                const st = statusOf(p), [pl, bg, fg] = PILL[st];
+                return (
+                  <div key={p.id} className="studio-list-row">
+                    <button type="button" aria-label={`Edit ${p.title || p.heading || "post"}`} onClick={() => open(p)}>
+                      <div>{(p.format || "review") === "review" ? VERDICTS[p.verdict]?.emoji : FORMATS[p.format]?.emoji} <b>{p.title || p.heading || FORMATS[p.format || "review"]?.label}</b>{p.score ? ` · ${p.score}/10` : ""}</div>
+                      <div style={{ fontSize: 12, color: p.autoError ? "var(--danger)" : "var(--muted)", marginTop: 3 }}><span className="status-pill" style={{ background: bg, color: fg }}>{pl}</span>{p.autoPost ? `⏰ ${p.planOn}${p.planTime ? ` ${p.planTime}` : ""} · ` : p.autoError ? "Auto-post failed · " : !p.posted && p.planOn ? `${p.planOn} · ` : ""}{FORMATS[p.format || "review"]?.label}{p.reel ? " · Reel" : ""}{p.paid ? " · #ad" : ""}{p.public ? " · 🔗" : ""}</div>
+                    </button>
+                    {p.posted && p.link && <a className="icon-btn" href={p.link} target="_blank" rel="noopener noreferrer" aria-label={`Open ${p.title || "post"} on Instagram`}>↗</a>}
+                    <button type="button" className="icon-btn danger" aria-label={`Delete ${p.title || p.heading || "post"}`} onClick={() => life.remove(p.id, "Delete this post?")}><Trash2 size={16} /></button>
+                  </div>
+                );
+              })}
+            </section>
+          </>)}
           {tab === "plan" && <Plan life={life} brand={brand} movies={movies} posts={posts} onNew={open} />}
           {tab === "stats" && <Stats life={life} posts={posts} ig={ig} onOpen={open} />}
           {tab === "business" && <Business life={life} onNew={open} brand={brand} />}

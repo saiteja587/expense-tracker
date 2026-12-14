@@ -14,18 +14,35 @@ import { localHHMM } from "../../lib/dates";
 import { todayISO } from "../../lib/format";
 import { showToast } from "../../lib/toast";
 import { withHook, withTags, tagsOf } from "../../lib/channelMore";
-import { MoreFormatFields, ReviewExtras, HookField, TagSetPicker, CrossPost, ReelMaker, Schedule } from "./EditorMore";
+import { MoreFormatFields, ReviewExtras, HookField, TagSetPicker, CrossPost, ReelMaker, Schedule, PosterPicker } from "./EditorMore";
 
 export const card = { borderRadius: 18, padding: 16, marginBottom: 16 };
 export const fail = (e) => showToast(e.message, "⚠️");
 export const H = ({ children, sub }) => <div style={{ marginBottom: 10 }}><div className="lora" style={{ fontSize: 16, fontWeight: 600 }}>{children}</div>{sub && <div style={{ fontSize: 12.5, color: "var(--muted)" }}>{sub}</div>}</div>;
+export const Group = ({ label, children }) => <div style={{ display: "grid", gap: 3, flex: 1 }}><span className="field-label">{label}</span>{children}</div>;
 export const Field = ({ label, children }) => <label style={{ display: "grid", gap: 3, flex: 1 }}><span className="field-label">{label}</span>{children}</label>;
 export const Chips = ({ label: l, options, value, onChange, disabled = {} }) => (
   <div role="radiogroup" aria-label={l} style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
     {Object.entries(options).map(([k, t]) => <button key={k} type="button" role="radio" aria-checked={value === k} disabled={!!disabled[k]} title={disabled[k] || undefined} className={`chip${value === k ? " active" : ""}`} onClick={() => onChange(k)}>{t}</button>)}
   </div>
 );
-const FIELDS = ["title", "year", "tmdbId", "verdict", "score", "oneLine", "likes", "dislikes", "forWho", "where", "spoilerFree", "style", "size", "pressId", "posted", "link",
+// The editor is four steps; extras fold away under "More" sections.
+const STEPS = [["what", "Format"], ["write", "Write"], ["look", "Look"], ["share", "Share"]];
+const POPULAR = ["review", "breakdown", "list", "vs", "poll", "series"];
+const FORMAT_HELP = {
+  review: "Your verdict on one film", vs: "Two films head to head", list: "Your top 5 or top 10", week: "What you watched this week",
+  ott: "What to stream this week", year: "Your year in numbers", poll: "Story: watch or skip?", predict: "Trailer guess vs final score",
+  quote: "A line from a film", rate: "Your prices, for brands", breakdown: "Scores for story, music, acting…", interval: "Quick Story at the interval",
+  pairs: "Liked this? Watch that", person: "Every film of a director or actor, ranked", expect: "Hype vs what you got",
+  series: "A web series season", countdown: "Days to a big release",
+};
+const More = ({ title, children, open }) => (
+  <details className="card studio-more" style={{ ...card, padding: 0 }} open={open}>
+    <summary style={{ padding: "14px 16px", cursor: "pointer", fontWeight: 600, fontSize: 14.5 }}>{title}</summary>
+    <div style={{ display: "grid", gap: 10, padding: "0 16px 16px" }}>{children}</div>
+  </details>
+);
+const FIELDS = ["posterPick", "posterOwn", "posterLayout", "title", "year", "tmdbId", "verdict", "score", "oneLine", "likes", "dislikes", "forWho", "where", "spoilerFree", "style", "size", "pressId", "posted", "link",
   "format", "title2", "verdict2", "score2", "items", "predicted", "quote", "speaker", "heading", "checks", "planOn", "postedOn", "postedTime", "captionLang", "paid", "paidBrand", "reach", "likesN", "comments", "saves", "shares", "views", "igMediaId",
   "breakdown", "half1", "half2", "spoiler", "person", "season", "bestEp", "releaseOn", "hook", "tagSet", "public", "reel",
   "autoPost", "planTime", "igKind", "igTokens", "captionText", "igContainer", "autoError"];
@@ -47,6 +64,8 @@ export default function Editor({ life, brand, draft, movies, posts, ig, onDone, 
   const [lang, setLang] = useState(draft.captionLang || (brand.cardLang === "te" ? "both" : "en"));
   const [busy, setBusy] = useState("");
   const [reel, setReel] = useState(null);
+  const [step, setStep] = useState(draft.id ? (draft.posted ? "share" : "look") : draft.title || draft.heading ? "write" : "what");
+  const [showAll, setShowAll] = useState(!POPULAR.includes(draft.format || "review"));
   const canvases = useRef([]);
   const tagSets = life.of("tagset");
   const press = life.of("press_image");
@@ -72,8 +91,9 @@ export default function Editor({ life, brand, draft, movies, posts, ig, onDone, 
     return () => { live = false; clearTimeout(t); };
   }, [posterTitles.join("\n"), fmtKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const posterOf = (t) => posterMap[String(t || "").trim().toLowerCase()] || null;
-  const mainPoster = fmtKey === "review" ? posterUrl : posterOf(r.title);
-  const anyPoster = !!mainPoster || posterTitles.some(posterOf);
+  // Your choice (picked from TMDB's list, or your own upload) wins over the first match.
+  const mainPosterAuto = fmtKey === "review" ? posterUrl : posterOf(r.title);
+  const mainPoster = r.posterOwn && photo ? photo : r.posterPick || mainPosterAuto;
   const set = (k) => (v) => setR((x) => ({ ...x, [k]: v }));
 
   // Facts for a review: TMDB normally; Wikidata in commercial mode.
@@ -173,11 +193,14 @@ export default function Editor({ life, brand, draft, movies, posts, ig, onDone, 
       showToast("Posted on Instagram", "🎉");
     } catch (e) { fail(e); } finally { setBusy(""); }
   }
+  async function pickPosterFile(file) {
+    try { setPhoto(await fileToCompressedDataUrl(file, { maxDimension: 1400, quality: 0.85 })); setPhotoNew(true); setR((x) => ({ ...x, posterOwn: true })); } catch (err) { fail(err); }
+  }
   async function pickPhoto(e) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
-    try { setPhoto(await fileToCompressedDataUrl(file, { maxDimension: 1400, quality: 0.8 })); setPhotoNew(true); setR((x) => ({ ...x, style: "photo" })); } catch (err) { fail(err); }
+    try { setPhoto(await fileToCompressedDataUrl(file, { maxDimension: 1400, quality: 0.8 })); setPhotoNew(true); setR((x) => ({ ...x, style: "photo", posterOwn: false })); } catch (err) { fail(err); }
   }
   const pickMovie = (title, key = "title") => {
     const m = movies.find((x) => x.title === title);
@@ -235,103 +258,149 @@ export default function Editor({ life, brand, draft, movies, posts, ig, onDone, 
   };
   const listLike = ["list", "week", "ott", "year"].includes(fmtKey);
 
+  const goStep = (s) => { setStep(s); if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" }); };
+  const stepIndex = STEPS.findIndex(([k]) => k === step);
+  const posterWhy = brand.commercial ? "Posters are off because Commercial mode is on (More → Brand)." : noPosters ? "This format doesn't use posters." : "";
+  const shown = showAll ? Object.keys(FORMATS) : POPULAR;
+
   return (
     <div className="studio-editor" style={{ display: "grid", gap: 14 }}>
       <datalist id="studio-movies">{[...new Set(movies.map((m) => m.title))].slice(0, 200).map((t) => <option key={t} value={t} />)}</datalist>
-      <section className="card" style={{ ...card, display: "grid", gap: 10 }} aria-label="Post">
-        <div style={{ display: "flex", justifyContent: "space-between" }}><H>{r.id ? "Edit post" : "New post"}</H><button type="button" className="chip" onClick={onDone}>Back</button></div>
-        <Chips label="Format" options={Object.fromEntries(Object.entries(FORMATS).map(([k, f]) => [k, `${f.emoji} ${f.label}`]))} value={fmtKey} onChange={(f) => setR((x) => ({ ...x, format: f, size: ["poll", "interval", "countdown"].includes(f) ? "story" : x.size }))} />
-        {fmtKey === "review" && (<>
-          <Field label="Film"><input list="studio-movies" aria-label="Film" value={r.title || ""} onChange={(e) => pickMovie(e.target.value)} placeholder="Pick from your diary or type a title" maxLength={120} /></Field>
-          <Field label="Verdict"><Chips label="Verdict" options={verdictOptions} value={r.verdict} onChange={set("verdict")} /></Field>
-          <div style={{ display: "flex", gap: 8 }}>
-            <Field label="Score /10"><input aria-label="Score" type="number" min="0" max="10" step="0.5" value={r.score ?? ""} onChange={(e) => set("score")(e.target.value === "" ? "" : Math.min(10, num(e.target.value)))} style={{ width: 90 }} /></Field>
-            <Field label="Where to watch"><input aria-label="Where to watch" value={r.where || ""} onChange={(e) => set("where")(e.target.value)} placeholder="In theatres / Netflix" maxLength={80} /></Field>
-          </div>
-          <Field label="One line"><input aria-label="One line" value={r.oneLine || ""} onChange={(e) => set("oneLine")(e.target.value)} placeholder="Your verdict in one sentence" maxLength={140} /></Field>
-          <Field label="What works (one per line)"><textarea aria-label="What works" rows={3} value={r.likes || ""} onChange={(e) => set("likes")(e.target.value)} maxLength={400} /></Field>
-          <Field label="What doesn't (one per line)"><textarea aria-label="What doesn't" rows={3} value={r.dislikes || ""} onChange={(e) => set("dislikes")(e.target.value)} maxLength={400} /></Field>
-          <Field label="Watch it if…"><input aria-label="Watch it if" value={r.forWho || ""} onChange={(e) => set("forWho")(e.target.value)} placeholder="you love slow-burn thrillers" maxLength={160} /></Field>
-          <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.spoilerFree} onChange={(e) => set("spoilerFree")(e.target.checked)} style={{ width: 18, height: 18 }} /> No spoilers badge</label>
-          <ReviewExtras r={r} setR={setR} />
-        </>)}
-        {formatFields[fmtKey]}
-        {MORE.includes(fmtKey) && <MoreFormatFields fmt={fmtKey} r={r} setR={setR} pickMovie={pickMovie} posts={posts} />}
-        {fmtKey === "interval" && onNew && r.title && <button type="button" className="chip" style={{ justifySelf: "start" }} onClick={() => save().then(() => onNew({ format: "review", title: r.title, tmdbId: r.tmdbId, year: r.year, half1: r.half1, verdict: "theatre", style: "text", size: "carousel", spoilerFree: true }), fail)}>Start the full review →</button>}
-        {listLike && (<>
-          <Field label="Heading"><input aria-label="Heading" value={r.heading || ""} onChange={(e) => set("heading")(e.target.value)} placeholder={fmtKey === "year" ? "My 2026 in movies" : "Leave empty for the default"} maxLength={80} /></Field>
-          <Field label={fmtKey === "year" ? "Stats: label | value, one per line" : "One per line: Title | note | score"}><textarea aria-label="Items" rows={6} value={r.items || ""} onChange={(e) => set("items")(e.target.value)} maxLength={1500} /></Field>
-          <button type="button" className="chip" style={{ justifySelf: "start" }} onClick={fill}>Fill from my diary</button>
-        </>)}
-      </section>
 
-      <section className="card studio-preview" style={{ ...card, display: "grid", gap: 10 }} aria-label="Card">
-        <Field label="Size"><Chips label="Size" options={Object.fromEntries(Object.entries(SIZES).map(([k, s]) => [k, s.label]))} value={r.size} onChange={set("size")} /></Field>
-        <Field label="Style">
-          <Chips label="Style" options={STYLES} value={style} onChange={set("style")} disabled={(() => { const why = brand.commercial ? "Off in commercial mode" : noPosters ? "Not for this format" : !anyPoster ? "No poster found (needs the TMDB key)" : ""; return { poster: why, fullposter: why, press: press.length ? "" : "Add an image to the press kit first" }; })()} />
-        </Field>
-        {style === "photo" && <label className="chip" style={{ justifySelf: "start" }}>{photo ? "Change photo" : "📷 Choose your photo"}<input type="file" accept="image/*" onChange={pickPhoto} style={{ display: "none" }} /></label>}
-        {style === "press" && <select aria-label="Press image" value={r.pressId || ""} onChange={(e) => set("pressId")(e.target.value)}><option value="">Choose an image</option>{press.map((p) => <option key={p.id} value={p.id}>{p.title} · from {p.from}</option>)}</select>}
-        {isPosterStyle(style) && <div style={{ fontSize: 12, color: "var(--warn)" }}>Posters belong to the studio. The credit is added for you; for paid posts, ask for a press kit instead.{style === "fullposter" ? " A full poster is the riskiest style: keep it for non-paid reviews." : ""}</div>}
+      <div className="studio-steps" role="tablist" aria-label="Steps">
+        <button type="button" className="chip" onClick={onDone} aria-label="Back">←</button>
+        {STEPS.map(([k, l], i) => <button key={k} type="button" role="tab" aria-selected={step === k} className={`studio-step${step === k ? " active" : ""}${i < stepIndex ? " done" : ""}`} onClick={() => goStep(k)}><b>{i + 1}</b> {l}</button>)}
+      </div>
+
+      <section className={`card studio-preview${step === "look" || step === "share" ? "" : " studio-preview-desk"}`} style={{ ...card, display: "grid", gap: 10 }} aria-label="Card">
         <div className="h-scroll" data-no-tab-swipe="1" style={{ gap: 10 }} aria-label="Preview">
           {previews.map((u, i) => <img key={i} src={u} alt={`Card ${i + 1} of ${previews.length}`} style={{ width: r.size === "story" ? 180 : 230, borderRadius: 10, flexShrink: 0, boxShadow: "var(--shadow-sm)" }} />)}
         </div>
         {creditText && <div style={{ fontSize: 12, color: "var(--muted)" }}>Credit on the card: {creditText}</div>}
       </section>
 
-      <section className="card" style={{ ...card, display: "grid", gap: 10 }} aria-label="Paid post">
-        <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.paid} onChange={(e) => set("paid")(e.target.checked)} style={{ width: 18, height: 18 }} /> Paid or sponsored post</label>
-        {r.paid && <><input aria-label="Paid by" value={r.paidBrand || ""} onChange={(e) => set("paidBrand")(e.target.value)} placeholder="Brand that paid" maxLength={80} /><div style={{ fontSize: 12, color: "var(--muted)" }}>Adds &quot;#ad · Paid partnership&quot; to the top of the caption and the card, as India&apos;s advertising rules (ASCI) require. Also turn on Instagram&apos;s own &quot;Paid partnership&quot; label when posting.</div></>}
-      </section>
-
-      <section className="card" style={{ ...card, display: "grid", gap: 10 }} aria-label="Caption">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}><H>Caption</H><Chips label="Caption language" options={{ en: "English", te: "తెలుగు", both: "Both" }} value={lang} onChange={setLang} /></div>
-        {fmtKey !== "rate" && <HookField r={r} setR={setR} lang={lang} />}
-        <TagSetPicker sets={tagSets} value={r.tagSet} onChange={set("tagSet")} />
-        <textarea aria-label="Caption text" readOnly rows={8} value={text} style={{ fontSize: 13 }} />
-        <button type="button" className="btn btn-secondary" onClick={() => navigator.clipboard?.writeText(text).then(() => showToast("Caption copied", "📋"), () => showToast("Select the text and copy it", "⚠️"))}>Copy caption</button>
-        <CrossPost text={text} handle={brand.handle} link={r.link} />
-      </section>
-
-      <section className="card" style={{ ...card, display: "grid", gap: 10 }} aria-label="Reel">
-        <H sub="Your cards as a short video with a slow zoom. Instagram shows Reels to more people who don't follow you yet.">Reel</H>
-        <ReelMaker canvases={canvases} brand={brand} ig={ig} posted={r.posted} reel={reel} onReel={setReel} caption={text}
-          onPosted={async (p) => { const t = new Date(new Date(p.timestamp).getTime() + 5.5 * 3600000).toISOString(); await save({ posted: true, reel: true, igMediaId: p.id, link: p.permalink || r.link, postedOn: t.slice(0, 10), postedTime: t.slice(11, 16), checks: withChecks(r, "card", "posted") }); }} />
-      </section>
-
-      {fmtKey === "review" && (
-        <section className="card" style={card} aria-label="Release-day checklist">
-          <H>Release-day checklist</H>
-          {CHECKLIST.map(([k, l]) => <label key={k} style={{ display: "flex", gap: 8, fontSize: 13.5, padding: "3px 0" }}><input type="checkbox" checked={checksOf(r).has(k)} onChange={() => set("checks")(toggleCheck(r, k))} style={{ width: 18, height: 18 }} /> {l}</label>)}
+      {step === "what" && (
+        <section className="card" style={{ ...card, display: "grid", gap: 12 }} aria-label="Format">
+          <H sub="Tap one to start. You can change it later.">{r.id ? "Edit post" : "New post"}: what are you making?</H>
+          <div className="format-grid" role="radiogroup" aria-label="Format">
+            {shown.map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={fmtKey === k} className={`format-tile${fmtKey === k ? " active" : ""}`}
+                onClick={() => { setR((x) => ({ ...x, format: k, size: ["poll", "interval", "countdown"].includes(k) ? "story" : x.size })); goStep("write"); }}>
+                <span style={{ fontSize: 24 }}>{FORMATS[k].emoji}</span><b>{FORMATS[k].label}</b><span>{FORMAT_HELP[k]}</span>
+              </button>
+            ))}
+          </div>
+          {!showAll && <button type="button" className="chip" style={{ justifySelf: "start" }} onClick={() => setShowAll(true)}>More formats ({Object.keys(FORMATS).length - POPULAR.length})</button>}
         </section>
       )}
 
-      <div style={{ display: "flex", gap: 8, position: "sticky", bottom: 80, flexWrap: "wrap" }}>
-        <button type="button" className="btn btn-secondary" style={{ flex: 1 }} disabled={!!busy} onClick={() => save().then(() => showToast("Draft saved", "💾"), fail)}>Save draft</button>
-        <button type="button" className="btn btn-primary" style={{ flex: 2 }} disabled={!!busy || !previews.length} onClick={share}>{busy === "share" ? "Making images…" : `Share ${previews.length > 1 ? `${previews.length} images` : "image"}`}</button>
-        {ig?.connected && !r.posted && <button type="button" className="btn btn-primary" style={{ flex: "1 1 100%" }} disabled={!!busy || !previews.length} onClick={publish}>{busy === "publish" ? "Posting…" : `Post to @${ig.username} now`}</button>}
-      </div>
+      {step === "write" && (
+        <section className="card" style={{ ...card, display: "grid", gap: 10 }} aria-label="Post">
+          <H sub={FORMAT_HELP[fmtKey]}>{FORMATS[fmtKey].emoji} {FORMATS[fmtKey].label}</H>
+          {fmtKey === "review" && (<>
+            <Field label="Film"><input list="studio-movies" aria-label="Film" value={r.title || ""} onChange={(e) => pickMovie(e.target.value)} placeholder="Pick from your diary or type a title" maxLength={120} /></Field>
+            <Group label="Verdict"><Chips label="Verdict" options={verdictOptions} value={r.verdict} onChange={set("verdict")} /></Group>
+            <div style={{ display: "flex", gap: 8 }}>
+              <Field label="Score /10"><input aria-label="Score" type="number" min="0" max="10" step="0.5" value={r.score ?? ""} onChange={(e) => set("score")(e.target.value === "" ? "" : Math.min(10, num(e.target.value)))} style={{ width: 90 }} /></Field>
+              <Field label="Where to watch"><input aria-label="Where to watch" value={r.where || ""} onChange={(e) => set("where")(e.target.value)} placeholder="In theatres / Netflix" maxLength={80} /></Field>
+            </div>
+            <Field label="One line"><input aria-label="One line" value={r.oneLine || ""} onChange={(e) => set("oneLine")(e.target.value)} placeholder="Your verdict in one sentence" maxLength={140} /></Field>
+            <Field label="What works (one per line)"><textarea aria-label="What works" rows={3} value={r.likes || ""} onChange={(e) => set("likes")(e.target.value)} maxLength={400} /></Field>
+            <Field label="What doesn't (one per line)"><textarea aria-label="What doesn't" rows={3} value={r.dislikes || ""} onChange={(e) => set("dislikes")(e.target.value)} maxLength={400} /></Field>
+            <Field label="Watch it if…"><input aria-label="Watch it if" value={r.forWho || ""} onChange={(e) => set("forWho")(e.target.value)} placeholder="you love slow-burn thrillers" maxLength={160} /></Field>
+            <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.spoilerFree} onChange={(e) => set("spoilerFree")(e.target.checked)} style={{ width: 18, height: 18 }} /> No spoilers badge</label>
+            <ReviewExtras r={r} setR={setR} />
+          </>)}
+          {formatFields[fmtKey]}
+          {MORE.includes(fmtKey) && <MoreFormatFields fmt={fmtKey} r={r} setR={setR} pickMovie={pickMovie} posts={posts} />}
+          {fmtKey === "interval" && onNew && r.title && <button type="button" className="chip" style={{ justifySelf: "start" }} onClick={() => save().then(() => onNew({ format: "review", title: r.title, tmdbId: r.tmdbId, year: r.year, half1: r.half1, verdict: "theatre", style: "text", size: "carousel", spoilerFree: true }), fail)}>Start the full review →</button>}
+          {listLike && (<>
+            <Field label="Heading"><input aria-label="Heading" value={r.heading || ""} onChange={(e) => set("heading")(e.target.value)} placeholder={fmtKey === "year" ? "My 2026 in movies" : "Leave empty for the default"} maxLength={80} /></Field>
+            <Field label={fmtKey === "year" ? "Stats: label | value, one per line" : "One per line: Title | note | score"}><textarea aria-label="Items" rows={6} value={r.items || ""} onChange={(e) => set("items")(e.target.value)} maxLength={1500} /></Field>
+            <button type="button" className="chip" style={{ justifySelf: "start" }} onClick={fill}>Fill from my diary</button>
+          </>)}
+          {fmtKey === "rate" && <div style={{ fontSize: 12, color: "var(--muted)" }}>Followers: {followers != null ? followers.toLocaleString("en-IN") : "add a count on the Stats tab"}</div>}
+        </section>
+      )}
 
-      <section className="card" style={{ ...card, display: "grid", gap: 8 }} aria-label="Posted">
-        <Field label="Plan to post on"><input type="date" aria-label="Plan to post on" value={r.planOn || ""} onChange={(e) => set("planOn")(e.target.value)} /></Field>
-        <Schedule r={r} setR={setR} save={save} canvases={canvases} reel={reel} caption={text} ig={ig} life={life} />
-        <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.posted} onChange={(e) => { const extra = { posted: e.target.checked, ...(e.target.checked && !r.postedOn ? { postedOn: todayISO(), postedTime: localHHMM() } : {}) }; setR((x) => ({ ...x, ...extra })); save(extra).catch(fail); }} style={{ width: 18, height: 18 }} /> Posted on Instagram</label>
-        {r.posted && (<>
-          <input aria-label="Post link" value={r.link || ""} onChange={(e) => set("link")(e.target.value)} placeholder="Link to the post (optional)" />
-          {brand.pageOn && <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.public} onChange={(e) => { const on = e.target.checked; setR((x) => ({ ...x, public: on })); save({ public: on }).then(() => showToast(on ? "On your bio page" : "Hidden from your bio page", "🔗"), fail); }} style={{ width: 18, height: 18 }} /> Show on my bio page</label>}
-          <div style={{ display: "flex", gap: 8 }}>
-            <Field label="Posted on"><input type="date" value={r.postedOn || ""} onChange={(e) => set("postedOn")(e.target.value)} /></Field>
-            <Field label="At"><input type="time" value={r.postedTime || ""} onChange={(e) => set("postedTime")(e.target.value)} /></Field>
+      {step === "look" && (
+        <section className="card" style={{ ...card, display: "grid", gap: 12 }} aria-label="Look">
+          <H sub="The preview updates as you choose.">How it looks</H>
+          <Group label="Size"><Chips label="Size" options={Object.fromEntries(Object.entries(SIZES).map(([k, s]) => [k, s.label]))} value={r.size} onChange={set("size")} /></Group>
+          <Group label="Background">
+            <Chips label="Style" options={STYLES} value={style} onChange={set("style")} disabled={{ poster: posterWhy, fullposter: posterWhy, press: press.length ? "" : "Add an image to the press kit first" }} />
+          </Group>
+          {posterWhy && <div style={{ fontSize: 12.5, color: "var(--muted)" }}>{posterWhy}</div>}
+          {!press.length && <div style={{ fontSize: 12, color: "var(--muted)" }}>Press kit: add official images under More → Press kit.</div>}
+          {isPosterStyle(style) && (<>
+            <PosterPicker title={fmtKey === "vs" ? r.title : r.title} tmdbId={fmtKey === "review" ? r.tmdbId : null} tv={fmtKey === "series"} value={r.posterOwn ? "own" : r.posterPick || mainPosterAuto || ""}
+              onPick={(url) => setR((x) => ({ ...x, posterPick: url, posterOwn: false }))} onUpload={pickPosterFile} ownSrc={r.posterOwn ? photo : null} />
+            {fmtKey === "review" && style === "poster" && <Group label="Poster layout"><Chips label="Poster layout" options={{ side: "Beside the text", top: "Big on top", framed: "Framed" }} value={r.posterLayout || "side"} onChange={set("posterLayout")} /></Group>}
+            <div style={{ fontSize: 12, color: "var(--warn)" }}>Posters belong to the studio. The credit is added for you; for paid posts use your own image or a press kit.{style === "fullposter" ? " A full poster is the riskiest style." : ""}</div>
+          </>)}
+          {style === "photo" && <label className="chip" style={{ justifySelf: "start" }}>{photo && !r.posterOwn ? "Change photo" : "📷 Choose your photo"}<input type="file" accept="image/*" onChange={pickPhoto} style={{ display: "none" }} /></label>}
+          {style === "press" && <select aria-label="Press image" value={r.pressId || ""} onChange={(e) => set("pressId")(e.target.value)}><option value="">Choose an image</option>{press.map((p) => <option key={p.id} value={p.id}>{p.title} · from {p.from}</option>)}</select>}
+        </section>
+      )}
+
+      {step === "share" && (<>
+        <section className="card" style={{ ...card, display: "grid", gap: 10 }} aria-label="Caption">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}><H>Caption</H><Chips label="Caption language" options={{ en: "English", te: "తెలుగు", both: "Both" }} value={lang} onChange={setLang} /></div>
+          <textarea aria-label="Caption text" readOnly rows={7} value={text} style={{ fontSize: 13 }} />
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-primary" style={{ flex: "2 1 160px" }} disabled={!!busy || !previews.length} onClick={share}>{busy === "share" ? "Making images…" : `Share ${previews.length > 1 ? `${previews.length} images` : "image"}`}</button>
+            <button type="button" className="btn btn-secondary" style={{ flex: "1 1 120px" }} onClick={() => navigator.clipboard?.writeText(text).then(() => showToast("Caption copied", "📋"), () => showToast("Select the text and copy it", "⚠️"))}>Copy caption</button>
+            {ig?.connected && !r.posted && <button type="button" className="btn btn-primary" style={{ flex: "1 1 100%" }} disabled={!!busy || !previews.length} onClick={publish}>{busy === "publish" ? "Posting…" : `Post to @${ig.username} now`}</button>}
           </div>
-          <div style={{ fontSize: 12.5, color: "var(--muted)" }}>A few days later, copy the numbers from Instagram (or press Sync on the Stats tab if your account is connected):</div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
-            {[["reach", "Reach"], ["likesN", "Likes"], ["comments", "Comments"], ["saves", "Saves"], ["shares", "Shares"], ["views", "Views"]].map(([k, l]) => <Field key={k} label={l}><input aria-label={l} type="number" inputMode="numeric" min="0" value={r[k] ?? ""} onChange={(e) => set(k)(e.target.value === "" ? "" : Math.round(num(e.target.value)))} /></Field>)}
-          </div>
-          <button type="button" className="btn btn-secondary" onClick={() => save().then(() => showToast("Saved", "📈"), fail)}>Save numbers</button>
-          {r.paid && <div style={{ fontSize: 12.5 }}>Paid post: add the payment under Business so it counts in your channel money{r.paidBrand ? ` (${r.paidBrand})` : ""}.</div>}
-        </>)}
-      </section>
-      {fmtKey === "rate" && <div style={{ fontSize: 12, color: "var(--muted)" }}>Followers: {followers != null ? followers.toLocaleString("en-IN") : "add a count on the Stats tab"}</div>}
+          <div style={{ fontSize: 12, color: "var(--muted)" }}>Share saves the images (or opens your phone&apos;s share sheet) and copies the caption, ready to paste in Instagram.</div>
+        </section>
+
+        <More title="✍️ Opening line & hashtags">
+          {fmtKey !== "rate" && <HookField r={r} setR={setR} lang={lang} />}
+          <TagSetPicker sets={tagSets} value={r.tagSet} onChange={set("tagSet")} />
+        </More>
+        <More title="🎞️ Make a Reel">
+          <ReelMaker canvases={canvases} brand={brand} ig={ig} posted={r.posted} reel={reel} onReel={setReel} caption={text}
+            onPosted={async (p) => { const t = new Date(new Date(p.timestamp).getTime() + 5.5 * 3600000).toISOString(); await save({ posted: true, reel: true, igMediaId: p.id, link: p.permalink || r.link, postedOn: t.slice(0, 10), postedTime: t.slice(11, 16), checks: withChecks(r, "card", "posted") }); }} />
+        </More>
+        <More title="📅 Plan a date / auto-post" open={!!(r.planOn || r.autoPost)}>
+          <Field label="Plan to post on"><input type="date" aria-label="Plan to post on" value={r.planOn || ""} onChange={(e) => set("planOn")(e.target.value)} /></Field>
+          <Schedule r={r} setR={setR} save={save} canvases={canvases} reel={reel} caption={text} ig={ig} life={life} />
+        </More>
+        <More title="📣 Copy for other apps"><CrossPost text={text} handle={brand.handle} link={r.link} /></More>
+        <More title={r.paid ? "💰 Paid post (on)" : "💰 Paid or sponsored?"} open={!!r.paid}>
+          <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.paid} onChange={(e) => set("paid")(e.target.checked)} style={{ width: 18, height: 18 }} /> Paid or sponsored post</label>
+          {r.paid && <><input aria-label="Paid by" value={r.paidBrand || ""} onChange={(e) => set("paidBrand")(e.target.value)} placeholder="Brand that paid" maxLength={80} /><div style={{ fontSize: 12, color: "var(--muted)" }}>Adds &quot;#ad · Paid partnership&quot; to the top of the caption and the card, as India&apos;s advertising rules (ASCI) require. Also turn on Instagram&apos;s own &quot;Paid partnership&quot; label when posting.</div></>}
+        </More>
+        {fmtKey === "review" && (
+          <More title="✅ Release-day checklist">
+            {CHECKLIST.map(([k, l]) => <label key={k} style={{ display: "flex", gap: 8, fontSize: 13.5, padding: "3px 0" }}><input type="checkbox" checked={checksOf(r).has(k)} onChange={() => set("checks")(toggleCheck(r, k))} style={{ width: 18, height: 18 }} /> {l}</label>)}
+          </More>
+        )}
+        <More title={r.posted ? "📈 Posted · add the numbers" : "📈 After posting"} open={!!r.posted}>
+          <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.posted} onChange={(e) => { const extra = { posted: e.target.checked, ...(e.target.checked && !r.postedOn ? { postedOn: todayISO(), postedTime: localHHMM() } : {}) }; setR((x) => ({ ...x, ...extra })); save(extra).catch(fail); }} style={{ width: 18, height: 18 }} /> Posted on Instagram</label>
+          {r.posted && (<>
+            <input aria-label="Post link" value={r.link || ""} onChange={(e) => set("link")(e.target.value)} placeholder="Link to the post (optional)" />
+            {brand.pageOn && <label style={{ display: "flex", gap: 8, fontSize: 13.5 }}><input type="checkbox" checked={!!r.public} onChange={(e) => { const on = e.target.checked; setR((x) => ({ ...x, public: on })); save({ public: on }).then(() => showToast(on ? "On your bio page" : "Hidden from your bio page", "🔗"), fail); }} style={{ width: 18, height: 18 }} /> Show on my bio page</label>}
+            <div style={{ display: "flex", gap: 8 }}>
+              <Field label="Posted on"><input type="date" value={r.postedOn || ""} onChange={(e) => set("postedOn")(e.target.value)} /></Field>
+              <Field label="At"><input type="time" value={r.postedTime || ""} onChange={(e) => set("postedTime")(e.target.value)} /></Field>
+            </div>
+            <div style={{ fontSize: 12.5, color: "var(--muted)" }}>A few days later, copy the numbers from Instagram (or press Sync on the Stats tab if your account is connected):</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
+              {[["reach", "Reach"], ["likesN", "Likes"], ["comments", "Comments"], ["saves", "Saves"], ["shares", "Shares"], ["views", "Views"]].map(([k, l]) => <Field key={k} label={l}><input aria-label={l} type="number" inputMode="numeric" min="0" value={r[k] ?? ""} onChange={(e) => set(k)(e.target.value === "" ? "" : Math.round(num(e.target.value)))} /></Field>)}
+            </div>
+            <button type="button" className="btn btn-secondary" onClick={() => save().then(() => showToast("Saved", "📈"), fail)}>Save numbers</button>
+            {r.paid && <div style={{ fontSize: 12.5 }}>Paid post: add the payment under More → Business so it counts in your channel money{r.paidBrand ? ` (${r.paidBrand})` : ""}.</div>}
+          </>)}
+        </More>
+      </>)}
+
+      <div className="studio-bar">
+        {stepIndex > 0 && <button type="button" className="btn btn-secondary" onClick={() => goStep(STEPS[stepIndex - 1][0])}>← {STEPS[stepIndex - 1][1]}</button>}
+        <button type="button" className="btn btn-secondary" style={{ flex: 1 }} disabled={!!busy} onClick={() => save().then(() => showToast("Draft saved", "💾"), fail)}>Save draft</button>
+        {stepIndex < STEPS.length - 1 && <button type="button" className="btn btn-primary" style={{ flex: 1 }} onClick={() => goStep(STEPS[stepIndex + 1][0])}>Next: {STEPS[stepIndex + 1][1]} →</button>}
+      </div>
     </div>
   );
 }
