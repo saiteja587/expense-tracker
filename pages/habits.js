@@ -4,6 +4,8 @@ import { useMemo, useState } from "react";
 import { ListChecks, Plus, Pencil, Trash2, X, Check } from "lucide-react";
 import { useLife } from "../lib/useLife";
 import { habitStats } from "../lib/life";
+import { streakWithFreeze, needsComeback, comebackProgress } from "../lib/motivation";
+import { celebrate } from "../lib/celebrate";
 import { apiPost } from "../lib/api";
 import { todayISO } from "../lib/format";
 import { showToast } from "../lib/toast";
@@ -14,12 +16,15 @@ const IDEAS = [["🚶", "Walk 30 minutes"], ["🏋️", "Gym / workout"], ["📖
 const DOW = ["M", "T", "W", "T", "F", "S", "S"];
 
 export default function HabitsPage() {
-  const life = useLife(["habit", "habit_log"]);
+  const life = useLife(["habit", "habit_log", "comeback"]);
   const today = todayISO();
   const [form, setForm] = useState(null);
   const [busy, setBusy] = useState(null);
 
-  const habits = useMemo(() => life.of("habit").filter((h) => !h.archived).map((h) => ({ ...h, st: habitStats(h, life.of("habit_log"), today) })), [life, today]);
+  const habits = useMemo(() => life.of("habit").filter((h) => !h.archived).map((h) => ({ ...h, st: habitStats(h, life.of("habit_log"), today),
+    fz: streakWithFreeze(life.of("habit_log").filter((l) => l.refId === h.id).map((l) => l.date), today),
+    plan: life.of("comeback").filter((c) => c.refId === h.id).sort((a, b) => b.id - a.id).map((c) => ({ ...c, ...comebackProgress(c, life.of("habit_log"), today) }))[0],
+    away: needsComeback(h, life.of("habit_log"), today) })), [life, today]);
   if (!life.loaded) return <Loading />;
   const doneToday = habits.filter((h) => h.st.doneToday).length;
 
@@ -30,6 +35,7 @@ export default function HabitsPage() {
       vibrate(on ? [10, 30, 10] : 5);
       await life.reload();
       if (on && date === today) {
+        if (h.plan && !h.plan.complete && comebackProgress(h.plan, [...life.of("habit_log"), { refId: h.id, date }], today).complete) celebrate({ title: "You're back", message: `3 days of ${h.name} again. +10 coins.`, emoji: "💪" });
         const st = habitStats(h, [...life.of("habit_log"), { refId: h.id, date }], today);
         if ([3, 7, 14, 21, 30, 50, 100].includes(st.streak)) showToast(`${st.streak}-day streak on ${h.name}! 🔥`, "🏆");
       }
@@ -39,7 +45,7 @@ export default function HabitsPage() {
   async function save(e) {
     e.preventDefault();
     try {
-      await life.save({ kind: "habit", id: form.id, data: { name: form.name, emoji: form.emoji, perWeek: form.perWeek } });
+      await life.save({ kind: "habit", id: form.id, data: { name: form.name, emoji: form.emoji, perWeek: form.perWeek, tiny: form.tiny } });
       setForm(null);
     } catch (err) { showToast(err.message, "⚠️"); }
   }
@@ -69,6 +75,7 @@ export default function HabitsPage() {
             <span className="field-label">How many days a week?</span>
             <div className="h-scroll">{[1, 2, 3, 4, 5, 6, 7].map((k) => <button key={k} type="button" className={`chip${form.perWeek === k ? " active" : ""}`} onClick={() => setForm({ ...form, perWeek: k })}>{k === 7 ? "Every day" : k}</button>)}</div>
           </label>
+          <label style={{ display: "grid", gap: 3 }}><span className="field-label">Tiny version for bad days (optional)</span><input value={form.tiny || ""} onChange={(e) => setForm({ ...form, tiny: e.target.value })} placeholder="e.g. Walk to the gate and back" maxLength={60} /></label>
           <button type="submit" className="btn btn-primary btn-block">Save</button>
         </form>
       )}
@@ -86,12 +93,15 @@ export default function HabitsPage() {
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 15, fontWeight: 600 }}>{h.emoji} {h.name}</div>
               <div style={{ fontSize: 12, color: "var(--muted)" }}>
-                {h.st.streak > 0 ? `🔥 ${h.st.streak}-day streak` : "No streak yet"} · best {h.st.best} · {h.st.thisWeek}/{h.perWeek || 7} this week{h.st.goalMet ? " ✓" : ""}
+                {h.fz.streak > 0 ? `🔥 ${h.fz.streak}-day streak` : "No streak yet"}{h.fz.freezes > 0 ? ` · 🧊 ${h.fz.freezes}` : ""} · best {Math.max(h.st.best, h.fz.best)} · {h.st.thisWeek}/{h.perWeek || 7} this week{h.st.goalMet ? " ✓" : ""}
               </div>
             </div>
-            <button type="button" className="icon-btn" aria-label="Edit habit" onClick={() => setForm({ id: h.id, name: h.name, emoji: h.emoji || "", perWeek: h.perWeek || 7 })}><Pencil size={16} /></button>
+            <button type="button" className="icon-btn" aria-label="Edit habit" onClick={() => setForm({ id: h.id, name: h.name, emoji: h.emoji || "", perWeek: h.perWeek || 7, tiny: h.tiny || "" })}><Pencil size={16} /></button>
             <button type="button" className="icon-btn danger" aria-label="Delete habit" onClick={() => life.remove(h.id, `Delete "${h.name}" and its history?`)}><Trash2 size={16} /></button>
           </div>
+          {h.tiny && !h.st.doneToday && <button type="button" className="chip" style={{ marginTop: 8 }} disabled={busy === `${h.id}|${today}`} onClick={() => toggle(h, today, true)}>🤏 Bad day? Just: {h.tiny}</button>}
+          {h.plan && !h.plan.over && !h.plan.complete ? <div style={{ fontSize: 12.5, marginTop: 8 }}>💪 Comeback: {h.plan.done} of 3 days {h.plan.days.map((x) => (x.done ? "●" : "○")).join(" ")}</div>
+            : h.away && !h.st.doneToday ? <button type="button" className="chip" style={{ marginTop: 8 }} onClick={() => life.save({ kind: "comeback", refId: h.id, date: today, data: {} }).catch((e) => showToast(e.message, "⚠️"))}>💪 {h.away.away} days off. Start a 3-day comeback</button> : null}
           <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
             {h.st.week.map((w, k) => (
               <button key={w.date} type="button" disabled={w.future || busy === `${h.id}|${w.date}`} onClick={() => toggle(h, w.date, !w.done)} aria-label={`${w.date} ${w.done ? "done" : "not done"}`}
@@ -102,6 +112,7 @@ export default function HabitsPage() {
           </div>
         </div>
       ))}
+      {habits.length > 0 && <div style={{ fontSize: 12, color: "var(--muted)" }}>🧊 Every 7 good days earn a streak freeze (2 at most). A missed day uses one by itself.</div>}
     </div>
   );
 }

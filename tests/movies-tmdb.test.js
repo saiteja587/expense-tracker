@@ -12,8 +12,10 @@ process.env.CRON_SECRET = "cron-test";
 
 // A tiny TMDB: Kalki (in theatres, on Prime later), Baahubali 1 & 2, a show.
 let primeHasKalki = false;
-const today = new Date().toISOString().slice(0, 10);
-const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+// The app works in India time; so must "today" here (they differ after midnight).
+const istDay = (n) => new Date(Date.now() + 5.5 * 3600000 + n * 86400000).toISOString().slice(0, 10);
+const today = istDay(0);
+const tomorrow = istDay(1);
 const movie = (id, title, extra = {}) => ({ id, title, release_date: "2015-07-10", poster_path: `/p${id}.jpg`, genre_ids: [28], vote_average: 8, vote_count: 500, original_language: "te", popularity: 10, overview: "", ...extra });
 const realFetch = globalThis.fetch;
 beforeAll(() => {

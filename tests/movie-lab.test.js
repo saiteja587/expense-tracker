@@ -119,6 +119,7 @@ describe("dates from the database", () => {
 });
 
 describe("API", () => {
+  const today = new Date(Date.now() + 5.5 * 3600000).toISOString().slice(0, 10); // India time, like the app
   let handler, db, cron, uid2;
   const realFetch = globalThis.fetch;
   const soon = new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10);

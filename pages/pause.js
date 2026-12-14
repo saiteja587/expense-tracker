@@ -3,6 +3,8 @@
 import { useState, useRef } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import WhyCard from "../components/WhyCard";
+import { todayISO } from "../lib/format";
 
 const MESSAGES = [
   "Pause. This feeling is temporary — it will pass in a few minutes whether you act on it or not.",
@@ -113,6 +115,7 @@ export default function PausePage() {
             <div className="lora" style={{ fontSize: 18, fontWeight: 600, color: "var(--ink)", maxWidth: 340, lineHeight: 1.5 }}>
               {message}
             </div>
+            <WhyCard today={todayISO()} />
             <button
               onClick={handlePause}
               style={{ background: "var(--line)", color: "var(--ink)", border: "none", borderRadius: 8, padding: "10px 18px", fontSize: 13, cursor: "pointer" }}

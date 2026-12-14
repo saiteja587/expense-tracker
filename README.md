@@ -52,6 +52,14 @@ Next.js (pages router) + Postgres on Neon, deployed on Vercel — all on free ti
   theatre-pass check, over-budget warning, heatmap, people stats, rewatches, on this day, movie-night
   dates in shared lists; **Movie corner** has the ranking game, quiz, ticket stubs, taste match and
   Letterboxd / IMDb import (`lib/movieLab.js`, schema v13).
+- **Motivation** (`lib/motivation.js`, schema v14): Today's 3 and a daily score (Home), reasons, letters to
+  future you, streak freezes, 3-day comebacks, tiny habits, coins & reward shop, skip jar, garden, treat
+  unlocks, then vs now, goal dates, records, what helps you, proud wall, buddies, team challenges,
+  promises, focus timer, Sunday reset. Morning note and never-miss-twice are opt-in.
+- **Review studio** (`/review-studio`, `lib/reviewCards.js`): Instagram cards (post 4:5, story 9:16,
+  carousel) in text-only, your-photo, poster or press-kit style, your handle/colours/font, captions in
+  English / Telugu with hashtags, automatic credits, a press-kit folder (with who gave permission), and a
+  commercial mode that keeps studio posters and TMDB data off cards (facts from Wikidata instead).
 - **Streaming check:** apps you pay for vs what you watched on them in 90 days (on Shows).
 - **Sunday summary** push, a "coming up" card on Home, CSV export from Search, more app-icon shortcuts.
 - **Cards, smarter:** reward % per category, points & expiry, annual-fee waiver progress, and

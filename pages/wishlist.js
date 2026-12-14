@@ -5,20 +5,22 @@ import { useState } from "react";
 import { ShoppingBag, Plus, Pencil, Trash2, X, ExternalLink } from "lucide-react";
 import { useLife } from "../lib/useLife";
 import { wishStatus } from "../lib/lifePlus";
+import { treatLock } from "../lib/motivation";
 import { fmt, todayISO } from "../lib/format";
 import { showToast } from "../lib/toast";
 import { openQuickAdd } from "../components/QuickAddSheet";
 import PageHeader, { Loading, pageStyle } from "../components/PageHeader";
 
-const FIELDS = ["name", "link", "target", "price", "bought", "boughtPrice", "note"];
+const FIELDS = ["name", "link", "target", "price", "bought", "boughtPrice", "note", "unlockHabit", "unlockDays"];
 const strip = (w) => Object.fromEntries(FIELDS.filter((f) => w[f] !== undefined && w[f] !== "").map((f) => [f, w[f]]));
 
 export default function WishlistPage() {
-  const life = useLife(["wish"]);
+  const life = useLife(["wish", "habit", "habit_log"]);
   const today = todayISO();
   const [form, setForm] = useState(null);
   if (!life.loaded) return <Loading />;
-  const items = life.of("wish").map((w) => ({ ...w, st: wishStatus(w, today) }));
+  const habits = life.of("habit").filter((h) => !h.archived);
+  const items = life.of("wish").map((w) => ({ ...w, st: wishStatus(w, today), lock: treatLock(w, habits, life.of("habit_log")) }));
   const open = items.filter((w) => !w.bought).sort((a, b) => b.st.waited - a.st.waited);
   const bought = items.filter((w) => w.bought);
   const skipped = open.filter((w) => w.st.waited >= 60);
@@ -50,6 +52,12 @@ export default function WishlistPage() {
             <label style={{ flex: 1, display: "grid", gap: 3 }}><span className="field-label">I&apos;d buy at ₹</span><input type="number" inputMode="decimal" value={form.target ?? ""} onChange={(e) => setForm({ ...form, target: e.target.value })} /></label>
           </div>
           <input value={form.link || ""} onChange={(e) => setForm({ ...form, link: e.target.value })} placeholder="Link (optional)" />
+          {habits.length > 0 && (
+            <div style={{ display: "flex", gap: 8 }}>
+              <label style={{ flex: 2, display: "grid", gap: 3 }}><span className="field-label">Unlock by doing</span><select value={form.unlockHabit || ""} onChange={(e) => setForm({ ...form, unlockHabit: e.target.value, unlockDays: e.target.value ? form.unlockDays || 10 : "" })}><option value="">No lock</option>{habits.map((h) => <option key={h.id}>{h.name}</option>)}</select></label>
+              {form.unlockHabit && <label style={{ flex: 1, display: "grid", gap: 3 }}><span className="field-label">Times</span><input type="number" min="1" value={form.unlockDays || ""} onChange={(e) => setForm({ ...form, unlockDays: e.target.value })} /></label>}
+            </div>
+          )}
           <button type="submit" className="btn btn-primary btn-block">Save</button>
         </form>
       )}
@@ -70,9 +78,10 @@ export default function WishlistPage() {
             <button type="button" className="icon-btn" aria-label="Edit" onClick={() => setForm({ ...w })}><Pencil size={16} /></button>
             <button type="button" className="icon-btn danger" aria-label="Don't want it any more" onClick={() => life.remove(w.id, `Remove ${w.name}? (Nice, money saved!)`)}><Trash2 size={16} /></button>
           </div>
+          {w.lock && <div style={{ fontSize: 12.5, marginTop: 4, color: w.lock.open ? "var(--success)" : "var(--text-2)" }}>{w.lock.open ? `🔓 Unlocked by ${w.lock.habit}` : `🔒 ${w.lock.done} of ${w.lock.need} × ${w.lock.habit}`}</div>}
           <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
             <button type="button" className="chip" onClick={async () => { const p = window.prompt("Price now ₹", String(w.price || "")); if (p) await life.save({ kind: "wish", id: w.id, date: w.date, data: { ...strip(w), price: p } }); }}>Update price</button>
-            <button type="button" className="chip" onClick={() => markBought(w)}>🛍️ Bought it</button>
+            <button type="button" className="chip" onClick={() => (!w.lock || w.lock.open || window.confirm(`Still locked: ${w.lock.left} more of ${w.lock.habit}. Mark it bought anyway?`)) && markBought(w)}>🛍️ Bought it</button>
           </div>
         </div>
       ))}
