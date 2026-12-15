@@ -108,6 +108,7 @@ export default function MoviesPage() {
   // One section at a time instead of one very long page. Kept in the URL
   // (?tab=watchlist) so back/refresh and links land in the right place.
   const [tab, setTab] = useState("diary");
+  const [logOpen, setLogOpen] = useState(false); // the log form stays folded until you ask for it
   const [wlFilter, setWlFilter] = useState("all");
   const [wlShowAll, setWlShowAll] = useState(false);
   const [wlSort, setWlSort] = useState("mine");
@@ -320,6 +321,7 @@ export default function MoviesPage() {
   // Jump to the log form (it lives on the Diary tab).
   function goToForm() {
     setTab("diary");
+    setLogOpen(true);
     setTimeout(() => {
       titleInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 120);
@@ -334,6 +336,7 @@ export default function MoviesPage() {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     if (params.get("quickadd") === "1") {
+      setLogOpen(true);
       setTimeout(() => {
         titleInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
         titleInputRef.current?.focus();
@@ -550,6 +553,7 @@ export default function MoviesPage() {
         }
       }
       cancelEdit();
+      setLogOpen(false);
       setSplit({ on: false, names: "", snacks: true });
       await load();
       if (watchlistIdToClear) await removeFromWatchlist(watchlistIdToClear, { quiet: true });
@@ -831,16 +835,19 @@ export default function MoviesPage() {
             <Link href="/review-studio" className="chip" style={{ textDecoration: "none", display: "inline-flex" }}>📸 Review studio →</Link>
           </div>
         </div>
-        {(tab === "diary" || tab === "stats") && <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <button onClick={() => setViewDate(new Date(year, month - 1, 1))} style={{ background: "none", border: "none", cursor: "pointer", padding: 6, color: "var(--text-2)" }} aria-label="Previous month">
-            <ChevronLeft size={18} />
+        {(tab === "diary" || tab === "stats") && <div style={{ display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap", justifyContent: "flex-end" }}>
+          <button type="button" className="icon-btn" onClick={() => setViewDate(new Date(year, month - 1, 1))} aria-label="Previous month">
+            <ChevronLeft size={20} />
           </button>
-          <div className="tabnum" style={{ fontSize: 14, fontWeight: 500, minWidth: 130, textAlign: "center" }}>
+          <div className="tabnum" style={{ fontSize: 14.5, fontWeight: 600, minWidth: 120, textAlign: "center" }}>
             {MONTH_NAMES[month]} {year}
           </div>
-          <button onClick={() => setViewDate(new Date(year, month + 1, 1))} style={{ background: "none", border: "none", cursor: "pointer", padding: 6, color: "var(--text-2)" }} aria-label="Next month">
-            <ChevronRight size={18} />
+          <button type="button" className="icon-btn" onClick={() => setViewDate(new Date(year, month + 1, 1))} aria-label="Next month">
+            <ChevronRight size={20} />
           </button>
+          {`${year}-${String(month + 1).padStart(2, "0")}` !== todayISO().slice(0, 7) && (
+            <button type="button" className="chip" onClick={() => setViewDate(new Date())}>↩ This month</button>
+          )}
         </div>}
       </div>
 
@@ -863,10 +870,10 @@ export default function MoviesPage() {
           You've watched {monthMovies.length} this month — {monthMovies.length - movieCountGuideline} over your usual {movieCountGuideline}. Just a heads-up, not a stop sign.
         </div>
       )}
-      <div style={{ display: "flex", gap: 40, marginBottom: 40, flexWrap: "wrap" }}>
+      <div className="movie-numbers">
         <div>
           <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Spent in {MONTH_NAMES[month]}</div>
-          <div className="lora tabnum" style={{ fontSize: "clamp(28px, 8vw, 44px)", fontWeight: 600, lineHeight: 1 }}>
+          <div className="lora tabnum" style={{ fontSize: "clamp(24px, 6.5vw, 32px)", fontWeight: 600, lineHeight: 1 }}>
             {fmt(totalSpend)}
           </div>
           <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 6 }}>
@@ -893,7 +900,7 @@ export default function MoviesPage() {
         </div>
         <div>
           <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Movies watched</div>
-          <div className="lora tabnum" style={{ fontSize: "clamp(28px, 8vw, 44px)", fontWeight: 600, lineHeight: 1 }}>
+          <div className="lora tabnum" style={{ fontSize: "clamp(24px, 6.5vw, 32px)", fontWeight: 600, lineHeight: 1 }}>
             {viewingsCount}
           </div>
           {viewingsCount !== monthMovies.length && (
@@ -911,6 +918,19 @@ export default function MoviesPage() {
           </div>
         )}
       </div>
+      {!logOpen && editingId === null && (
+        <div className="home-actions" style={{ marginTop: 0, marginBottom: 22 }}>
+          <button type="button" className="home-action" onClick={() => { cancelEdit(); setForm((f) => ({ ...f, booked: false, date: todayISO() })); goToForm(); setTimeout(() => titleInputRef.current?.focus(), 400); }}>
+            <span aria-hidden="true">🎬</span>I watched a movie
+          </button>
+          <button type="button" className="home-action" onClick={() => { cancelEdit(); setForm((f) => ({ ...f, booked: true, date: todayISO() })); goToForm(); setTimeout(() => titleInputRef.current?.focus(), 400); }}>
+            <span aria-hidden="true">🎟️</span>I booked tickets
+          </button>
+          <button type="button" className="home-action" onClick={() => { cancelEdit(); setLogOpen(true); setPaste(""); }}>
+            <span aria-hidden="true">📋</span>Paste booking SMS
+          </button>
+        </div>
+      )}
       {toRate.length > 0 && (
         <section aria-label="Rate these" style={{ marginBottom: 24 }}>
           <div className="lora" style={{ fontSize: 15, fontWeight: 600, marginBottom: 10 }}>⭐ How were they?</div>
@@ -949,11 +969,15 @@ export default function MoviesPage() {
           </div>
         </section>
       )}
-      <div className="responsive-grid">
-        <div>
+      <div>
+        {(logOpen || editingId !== null) && (
+        <section aria-label="Log a movie" className="card movie-log">
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: 12 }}>
-            <div className="lora" style={{ fontSize: 15, fontWeight: 600 }}>{editingId ? "Edit movie" : "Log a movie"}</div>
-            {!editingId && paste === null && <button type="button" className="chip" onClick={() => setPaste("")} style={{ minHeight: 30, fontSize: 12 }}>📋 Paste booking SMS</button>}
+            <div className="lora" style={{ fontSize: 17, fontWeight: 600 }}>{editingId ? "Edit movie" : form.booked ? "Log a booking" : "Log a movie"}</div>
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              {!editingId && paste === null && <button type="button" className="chip" onClick={() => setPaste("")} style={{ minHeight: 30, fontSize: 12 }}>📋 Paste SMS</button>}
+              <button type="button" className="icon-btn" aria-label="Close the form" onClick={() => { cancelEdit(); setPaste(null); setLogOpen(false); }}>✕</button>
+            </div>
           </div>
           {paste !== null && (
             <div className="card" style={{ padding: 12, borderRadius: 14, marginBottom: 12, display: "grid", gap: 8 }}>
@@ -1163,17 +1187,18 @@ export default function MoviesPage() {
               )}
             </div>
           </form>
-        </div>
+        </section>
+        )}
 
         <div>
-          <div className="lora" style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>
-            This month
+          <div className="lora" style={{ fontSize: 16, fontWeight: 600, marginBottom: 12 }}>
+            Your movies in {MONTH_NAMES[month]}
           </div>
           {sorted.length === 0 ? (
             <div style={{ border: "1px dashed var(--line-strong)", borderRadius: 4, padding: "40px 20px", textAlign: "center", color: "var(--muted)", fontSize: 14 }}>
               <Clapperboard size={22} style={{ marginBottom: 8, opacity: 0.5 }} />
               <div>No movies logged for {MONTH_NAMES[month]} yet.</div>
-              <div style={{ fontSize: 12, marginTop: 2 }}>Add your first one on the left.</div>
+              <button type="button" className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => { cancelEdit(); setForm((f) => ({ ...f, booked: false })); goToForm(); }}>🎬 Log a movie</button>
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -1183,7 +1208,7 @@ export default function MoviesPage() {
                 const total = (m.ticketPrice + m.canteenPrice) * m.quantity;
                 const mismatch = diverges(m);
                 return (
-                  <div key={m.id} className="card" style={{ border: "1px solid var(--line)", borderRadius: 4, padding: "14px 16px", display: "flex", gap: 14 }}>
+                  <div key={m.id} className="card" style={{ border: "1px solid var(--line)", borderRadius: 16, padding: "14px 16px", display: "flex", gap: 14 }}>
                     <button type="button" onClick={() => openDetail(m)} aria-label={`${m.title} details`} style={{ background: "none", border: "none", padding: 0, cursor: "pointer", alignSelf: "flex-start" }}>
                       <Poster title={m.title} width={64} />
                     </button>
@@ -1229,7 +1254,7 @@ export default function MoviesPage() {
                             {isRated(m) && (
                               <Link href={`/review-studio?movie=${m.id}`} className="icon-btn" aria-label={`Make an Instagram card for ${m.title}`} title="Instagram card">📸</Link>
                             )}
-                            <button onClick={() => startEdit(m)} aria-label="Edit" className="icon-btn">
+                            <button onClick={() => { startEdit(m); goToForm(); }} aria-label="Edit" className="icon-btn">
                               <Pencil size={17} />
                             </button>
                             <button onClick={() => removeMovie(m.id)} aria-label="Delete" className="icon-btn danger">

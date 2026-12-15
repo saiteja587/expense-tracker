@@ -1120,3 +1120,7 @@ button:has(> svg[class*="lucide-pencil"]:only-child):hover { color: var(--ink) !
   .responsive-grid > .tx-side { order: 2; }
   .responsive-grid > .tx-list { order: 1; }
 }
+
+/* ---------- Movies: compact numbers, folded log form ---------- */
+.movie-numbers { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px; margin-bottom: 18px; }
+.movie-log { padding: 16px; border-radius: 18px; margin-bottom: 24px; max-width: 640px; }

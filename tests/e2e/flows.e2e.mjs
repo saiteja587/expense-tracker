@@ -513,6 +513,26 @@ test("transactions: summary, search, category chips, tap a row to change it", as
   await expect(page.getByRole("dialog", { name: "Edit expense" })).toBeVisible();
 });
 
+test("movies: the log form stays folded until a big button opens it", async ({ page }) => {
+  await page.goto("/movies");
+  await expect(page.getByRole("button", { name: "I watched a movie" })).toBeVisible();
+  await expect(page.getByPlaceholder(/Movie title/)).toHaveCount(0);
+
+  await page.getByRole("button", { name: "I watched a movie" }).click();
+  const form = page.getByRole("region", { name: "Log a movie" });
+  await form.getByPlaceholder(/Movie title/).fill("Gamma");
+  await form.getByPlaceholder("Ticket (₹)").fill("200");
+  await form.getByRole("button", { name: /Add movie/ }).click();
+  await expect(page.getByText("Movie logged")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Log a movie" })).toHaveCount(0);
+  await expect(page.getByText("Gamma", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "I booked tickets" }).click();
+  await expect(page.getByText("Log a booking")).toBeVisible();
+  await page.getByRole("button", { name: "Close the form" }).click();
+  await expect(page.getByRole("region", { name: "Log a movie" })).toHaveCount(0);
+});
+
 test("computer screens: side menu with the studio link", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto("/");
