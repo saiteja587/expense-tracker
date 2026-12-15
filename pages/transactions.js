@@ -14,6 +14,7 @@ import { fmt, todayISO } from "../lib/format";
 import { describeChange } from "../lib/ledger";
 import { mapAccount, mapTransfer, mapTrip, mainWalletTransfers, kindOf, TAX_SECTIONS } from "../lib/money";
 import { notifyLedgerChanged } from "../lib/useLedger";
+import { openQuickAdd } from "../components/QuickAddSheet";
 
 const CATEGORIES = [
   { name: "Food", color: "#B5533C" },
@@ -137,6 +138,8 @@ export default function TransactionsPage() {
   const [topupSubmitting, setTopupSubmitting] = useState(false);
 
   const [savingsGoal, setSavingsGoal] = useState(null);
+  const [listQuery, setListQuery] = useState("");
+  const [listCat, setListCat] = useState("");
   useEffect(() => {
     fetch("/api/data?type=savings-goal")
       .then((r) => (r.ok ? r.json() : null))
@@ -827,6 +830,18 @@ export default function TransactionsPage() {
     return Array.from(map.entries());
   }, [monthItems]);
 
+  // Search box + category chips above the list.
+  const listCats = useMemo(() => [...new Set(monthItems.map((x) => x.category))].sort(), [monthItems]);
+  const shownGroups = useMemo(() => {
+    const q = listQuery.trim().toLowerCase();
+    if (!q && !listCat) return grouped;
+    return grouped
+      .map(([d, items]) => [d, items.filter((x) => (!listCat || x.category === listCat) && (!q || `${x.note || ""} ${x.category} ${x.amount}`.toLowerCase().includes(q)))])
+      .filter(([, items]) => items.length);
+  }, [grouped, listQuery, listCat]);
+  const shownTotal = shownGroups.reduce((t, [, items]) => t + items.reduce((u, x) => u + x.amount, 0), 0);
+  const shownCount = shownGroups.reduce((t, [, items]) => t + items.length, 0);
+
   function accountName(id) {
     const a = accounts.find((y) => y.id === id);
     return a ? `${kindOf(a.kind).emoji} ${a.name}` : "";
@@ -866,45 +881,79 @@ export default function TransactionsPage() {
         </div>
       )}
 
-      {/* Header */}
-      <div style={{ marginBottom: 24 }}>
+      {/* Header: title and month */}
+      <div style={{ marginBottom: 14 }}>
         <Link href="/" style={{ fontSize: 13, color: "var(--muted)", textDecoration: "none" }}>← Home</Link>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 6 }}>
-          <h1 className="lora gradient-title" style={{ fontSize: 28, fontWeight: 700, margin: 0, letterSpacing: "-0.015em" }}>Transactions</h1>
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <button onClick={() => setViewDate(new Date(year, month - 1, 1))} style={{ background: "none", border: "none", cursor: "pointer", padding: 6, color: "var(--text-2)" }} aria-label="Previous month">
-            <ChevronLeft size={18} />
-          </button>
-          <div className="tabnum" style={{ fontSize: 14, fontWeight: 500, minWidth: 130, textAlign: "center" }}>
-            {MONTH_NAMES[month]} {year}
+          <h1 className="lora gradient-title" style={{ fontSize: 26, fontWeight: 700, margin: 0, letterSpacing: "-0.015em" }}>Transactions</h1>
+          <div className="tx-month">
+            <button type="button" className="icon-btn" onClick={() => setViewDate(new Date(year, month - 1, 1))} aria-label="Previous month">
+              <ChevronLeft size={20} />
+            </button>
+            <div className="tabnum" style={{ fontSize: 14.5, fontWeight: 600, minWidth: 120, textAlign: "center" }}>
+              {MONTH_NAMES[month]} {year}
+            </div>
+            <button type="button" className="icon-btn" onClick={() => setViewDate(new Date(year, month + 1, 1))} aria-label="Next month">
+              <ChevronRight size={20} />
+            </button>
           </div>
-          <button onClick={() => setViewDate(new Date(year, month + 1, 1))} style={{ background: "none", border: "none", cursor: "pointer", padding: 6, color: "var(--text-2)" }} aria-label="Next month">
-            <ChevronRight size={18} />
-          </button>
         </div>
-        </div>
+        {`${year}-${String(month + 1).padStart(2, "0")}` !== today.slice(0, 7) && (
+          <button type="button" className="chip" style={{ marginTop: 8 }} onClick={() => setViewDate(new Date())}>↩ Back to this month</button>
+        )}
       </div>
 
-      {/* Balance */}
-      <div className="panel-soft" style={{ background: balancePanelBg, borderRadius: 6, padding: "18px 20px", marginBottom: 28 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+      {/* Summary: balance and this month's spend side by side, then the two everyday buttons */}
+      <div className="panel-soft" style={{ background: balancePanelBg, borderRadius: 18, padding: "16px 18px", marginBottom: 20 }}>
+        <div className="tx-summary">
           <div>
             <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Balance available</div>
-            <div className="lora tabnum count-up" style={{ fontSize: "clamp(24px, 7vw, 32px)", fontWeight: 600, lineHeight: 1, color: balanceColor }}>
+            <div className="lora tabnum count-up" style={{ fontSize: "clamp(22px, 6.5vw, 30px)", fontWeight: 600, lineHeight: 1.05, color: balanceColor }}>
               {fmt(animatedBalance)}
             </div>
             {balanceStatus === "low" && (
-              <div style={{ fontSize: 12, color: "var(--warn)", marginTop: 4 }}>Below your {fmt(lowBalanceRule.amount)} alert threshold</div>
+              <div style={{ fontSize: 12, color: "var(--warn)", marginTop: 4 }}>Below your {fmt(lowBalanceRule.amount)} alert</div>
             )}
-            <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>
-              {balanceCalc.addedLabel} · {balanceCalc.spentLabel} deducted
-            </div>
           </div>
-          <button
-            onClick={() => (showTopup ? cancelEditTopup() : setShowTopup(true))}
-            style={{ background: showTopup ? "var(--line)" : "var(--ink)", color: showTopup ? "var(--ink)" : "var(--bg)", border: "none", borderRadius: 8, padding: "8px 14px", fontSize: 13, fontWeight: 500, cursor: "pointer", display: "flex", alignItems: "center", gap: 6 }}
-          >
-            {showTopup ? <X size={14} /> : <Plus size={14} />} {showTopup ? "Cancel" : "Add money"}
+          <div>
+            <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Spent in {MONTH_NAMES[month]}</div>
+            <div className="lora tabnum" style={{ fontSize: "clamp(22px, 6.5vw, 30px)", fontWeight: 600, lineHeight: 1.05 }}>
+              <CountUp value={spentSoFar} format={fmt} />
+            </div>
+            {diff !== null && (
+              <div style={{ fontSize: 12, color: diff > 0 ? "var(--danger)" : "var(--success)", marginTop: 4 }}>
+                {describeChange(spentSoFar, lastMonthTotal)} vs {MONTH_NAMES[lastMonthDate.getMonth()].slice(0, 3)}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {upcomingTotal > 0 && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--amber)", marginTop: 10 }}>
+            <Clock size={13} />
+            <span><strong className="tabnum">{fmt(upcomingTotal)}</strong> scheduled later this month ({upcomingItems.length} item{upcomingItems.length !== 1 ? "s" : ""}, not yet taken from balance)</span>
+          </div>
+        )}
+        {(overallBreach || categoryBreaches.length > 0) && (
+          <div style={{ fontSize: 12.5, color: "var(--danger)", marginTop: 8 }}>
+            Over budget:{" "}
+            {overallBreach && <>overall by <strong className="tabnum">{fmt(spentSoFar - overallRule.amount)}</strong></>}
+            {overallBreach && categoryBreaches.length > 0 && ", "}
+            {categoryBreaches.map((c, i) => (
+              <span key={c.name}>
+                {c.name} by <strong className="tabnum">{fmt(c.value - categoryRuleMap[c.name])}</strong>{i < categoryBreaches.length - 1 ? ", " : ""}
+              </span>
+            ))}
+            {" "}<Link href="/budget" style={{ color: "var(--danger)", textDecoration: "underline" }}>Adjust →</Link>
+          </div>
+        )}
+
+        <div className="home-actions">
+          <button type="button" className="home-action" onClick={() => openQuickAdd()}>
+            <span aria-hidden="true">➖</span>I spent
+          </button>
+          <button type="button" className="home-action" aria-expanded={showTopup} onClick={() => (showTopup ? cancelEditTopup() : setShowTopup(true))}>
+            <span aria-hidden="true">{showTopup ? "✕" : "➕"}</span>{showTopup ? "Cancel" : "I got money"}
           </button>
         </div>
 
@@ -944,7 +993,8 @@ export default function TransactionsPage() {
         )}
 
         {topups.length > 0 && (
-          <div style={{ marginTop: 14, borderTop: "1px solid var(--line-strong)", paddingTop: 10 }}>
+          <details className="tx-topups" style={{ marginTop: 12, borderTop: "1px solid var(--line-strong)", paddingTop: 8 }}>
+            <summary style={{ fontSize: 12.5, color: "var(--text-2)", cursor: "pointer", padding: "4px 0" }}>Money added ({topups.length}) · {balanceCalc.addedLabel} · {balanceCalc.spentLabel} deducted</summary>
             {topups.slice(0, 5).map((t) => (
               <div key={t.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 12, color: "var(--text-2)", padding: "4px 0" }}>
                 <span>
@@ -954,59 +1004,18 @@ export default function TransactionsPage() {
                 </span>
                 <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span className="tabnum" style={{ color: t.mode === "set" ? "#7A3E56" : "var(--success)" }}>{t.mode === "set" ? "= " : "+"}{fmt(t.amount)}</span>
-                  <button onClick={() => startEditTopup(t)} aria-label="Edit top-up" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--faint)", padding: 2, display: "flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--text-2)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--faint)")}>
-                    <Pencil size={12} />
+                  <button onClick={() => startEditTopup(t)} aria-label="Edit top-up" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--faint)", padding: 8, display: "flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--text-2)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--faint)")}>
+                    <Pencil size={15} />
                   </button>
-                  <button onClick={() => removeTopup(t.id)} aria-label="Delete top-up" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--faint)", padding: 2, display: "flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--faint)")}>
-                    <Trash2 size={12} />
+                  <button onClick={() => removeTopup(t.id)} aria-label="Delete top-up" style={{ background: "none", border: "none", cursor: "pointer", color: "var(--faint)", padding: 8, display: "flex" }} onMouseEnter={(e) => (e.currentTarget.style.color = "var(--danger)")} onMouseLeave={(e) => (e.currentTarget.style.color = "var(--faint)")}>
+                    <Trash2 size={15} />
                   </button>
                 </span>
               </div>
             ))}
-          </div>
+          </details>
         )}
       </div>
-
-      {/* Hero total */}
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 24, marginBottom: 12, flexWrap: "wrap" }}>
-        <div>
-          <div style={{ fontSize: 12, color: "var(--muted)", marginBottom: 4 }}>Spent in {MONTH_NAMES[month]}</div>
-          <div className="lora tabnum" style={{ fontSize: "clamp(30px, 9vw, 44px)", fontWeight: 600, lineHeight: 1 }}>
-            <CountUp value={spentSoFar} format={fmt} />
-          </div>
-          <div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>Includes movie tickets and canteen spend</div>
-        </div>
-        {diff !== null && (
-          <div style={{ fontSize: 13, color: diff > 0 ? "var(--danger)" : "var(--success)", paddingBottom: 8 }}>
-            {describeChange(spentSoFar, lastMonthTotal)} vs {MONTH_NAMES[lastMonthDate.getMonth()]}
-            <span style={{ color: "var(--muted)" }}> ({fmt(lastMonthTotal)})</span>
-          </div>
-        )}
-      </div>
-
-      {upcomingTotal > 0 && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--amber)", marginBottom: 40 }}>
-          <Clock size={14} />
-          <span><strong className="tabnum"><CountUp value={upcomingTotal} format={fmt} /></strong> scheduled later this month ({upcomingItems.length} item{upcomingItems.length !== 1 ? "s" : ""}, not yet deducted from balance)</span>
-        </div>
-      )}
-      {upcomingTotal === 0 && <div style={{ marginBottom: upcomingTotal > 0 || overallBreach || categoryBreaches.length > 0 ? 0 : 40 }} />}
-
-      {(overallBreach || categoryBreaches.length > 0) && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, color: "var(--danger)", marginBottom: 40, flexWrap: "wrap" }}>
-          <span>
-            Over budget:{" "}
-            {overallBreach && <>overall by <strong className="tabnum">{fmt(spentSoFar - overallRule.amount)}</strong></>}
-            {overallBreach && categoryBreaches.length > 0 && ", "}
-            {categoryBreaches.map((c, i) => (
-              <span key={c.name}>
-                {c.name} by <strong className="tabnum">{fmt(c.value - categoryRuleMap[c.name])}</strong>{i < categoryBreaches.length - 1 ? ", " : ""}
-              </span>
-            ))}
-          </span>
-          <Link href="/budget" style={{ color: "var(--danger)", fontSize: 12, textDecoration: "underline" }}>Adjust rules →</Link>
-        </div>
-      )}
 
       {sheetOpen && <div className="sheet-backdrop" onClick={() => !editingExpenseId && setSheetOpen(false)} />}
 
@@ -1026,7 +1035,7 @@ export default function TransactionsPage() {
       </button>
 
       <div className="responsive-grid">
-        <div>
+        <div className="tx-side">
           {editingExpenseId !== null && (<>
           <div className="sheet-scrim" onClick={cancelEditExpense} />
           <div className="sheet" role="dialog" aria-modal="true" aria-label="Edit expense" data-no-tab-swipe="1">
@@ -1212,22 +1221,44 @@ export default function TransactionsPage() {
           )}
         </div>
 
-        <div>
-          <div className="lora" style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>
-            Transactions
+        <div className="tx-list">
+          <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
+            <div className="lora" style={{ fontSize: 16, fontWeight: 600 }}>Entries</div>
+            {grouped.length > 0 && <div style={{ fontSize: 12, color: "var(--muted)" }}>Tap one to change it</div>}
           </div>
+          {grouped.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              <input type="search" value={listQuery} onChange={(e) => setListQuery(e.target.value)} placeholder="Search this month (note, category, amount)" aria-label="Search entries" style={{ width: "100%", marginBottom: 8 }} />
+              {listCats.length > 1 && (
+                <div className="h-scroll" data-no-tab-swipe="1" style={{ gap: 6 }}>
+                  <button type="button" className={`chip${!listCat ? " active" : ""}`} aria-pressed={!listCat} onClick={() => setListCat("")}>All</button>
+                  {listCats.map((c) => (
+                    <button key={c} type="button" className={`chip${listCat === c ? " active" : ""}`} aria-pressed={listCat === c} onClick={() => setListCat(listCat === c ? "" : c)}>{c}</button>
+                  ))}
+                </div>
+              )}
+              {(listQuery || listCat) && (
+                <div style={{ fontSize: 12.5, color: "var(--text-2)", marginTop: 8 }}>
+                  {shownCount} match{shownCount !== 1 ? "es" : ""} · <b className="tabnum">{fmt(shownTotal)}</b>{" "}
+                  <button type="button" className="btn btn-ghost" style={{ minHeight: 28, fontSize: 12, padding: "0 6px" }} onClick={() => { setListQuery(""); setListCat(""); }}>Clear</button>
+                </div>
+              )}
+            </div>
+          )}
           <PullToRefresh onRefresh={load}>
-          {grouped.length === 0 ? (
+          {grouped.length > 0 && shownGroups.length === 0 ? (
+            <div style={{ padding: "24px 12px", textAlign: "center", color: "var(--muted)", fontSize: 14 }}>No entries match.</div>
+          ) : grouped.length === 0 ? (
             <div style={{ border: "1px dashed var(--line-strong)", borderRadius: 4, padding: "40px 20px", textAlign: "center", color: "var(--muted)", fontSize: 14 }}>
               <Wallet size={22} style={{ marginBottom: 8, opacity: 0.5 }} />
               <div>Nothing logged for {MONTH_NAMES[month]} yet.</div>
-              <div style={{ fontSize: 12, marginTop: 2 }}>Tap ＋ at the bottom to add one.</div>
+              <button type="button" className="btn btn-primary" style={{ marginTop: 12 }} onClick={() => openQuickAdd()}>＋ Add an entry</button>
             </div>
           ) : (
             <div>
-              {grouped.map(([dateKey, items]) => (
+              {shownGroups.map(([dateKey, items]) => (
                 <div key={dateKey} style={{ marginBottom: 18 }}>
-                  <div style={{ fontSize: 12, color: dateKey > today ? "var(--amber)" : "var(--muted)", marginBottom: 6, display: "flex", justifyContent: "space-between" }}>
+                  <div style={{ fontSize: 13, fontWeight: 600, color: dateKey > today ? "var(--amber)" : "var(--text-2)", marginBottom: 6, display: "flex", justifyContent: "space-between" }}>
                     <span>{formatDateLabel(dateKey)}{dateKey > today && " · scheduled"}</span>
                     <span className="tabnum">{fmt(items.reduce((s, x) => s + x.amount, 0))}</span>
                   </div>
@@ -1235,10 +1266,11 @@ export default function TransactionsPage() {
                     {items.map((x) => {
                       const isMovie = x.category === MOVIE_CATEGORY.name;
                       const canSwipeDelete = !isMovie && !x.pending && !x.isRecurringPending;
+                      const canEdit = canSwipeDelete;
                       const rowClass = removingIds.includes(x.id) ? "row-leave" : freshIds.includes(x.id) ? "row-new" : "";
                       const row = (
                         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0", borderBottom: "1px solid var(--line)", gap: 12, background: "var(--bg)" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
                             <CategoryIcon category={x.category} color={catColor(x.category)} size={34} />
                             {x.hasReceipt && (
                               <button
@@ -1251,8 +1283,11 @@ export default function TransactionsPage() {
                                 <Paperclip size={14} />
                               </button>
                             )}
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: 14, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                            <div
+                              style={{ minWidth: 0, flex: 1, cursor: canEdit ? "pointer" : "default" }}
+                              {...(canEdit ? { role: "button", tabIndex: 0, "aria-label": `Change ${x.note || x.category} ${fmt(x.amount)}`, onClick: () => startEditExpense(x), onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); startEditExpense(x); } } } : {})}
+                            >
+                              <div style={{ fontSize: 14.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                                 {x.note || x.category}
                                 {x.time && <span style={{ fontSize: 11.5, color: "var(--muted)" }}> · {x.time}</span>}
                                 {x.affectsBalance === false && <span style={{ fontSize: 11.5, color: "var(--muted)" }}> · not deducted</span>}
@@ -1268,9 +1303,6 @@ export default function TransactionsPage() {
                             <span className="tabnum" style={{ fontSize: 14, fontWeight: 500 }}>{x.estimate ? <span title="Estimate — update when you know the exact amount" style={{ color: "var(--amber)" }}>≈</span> : null}{fmt(x.amount)}</span>
                             {!isMovie && !x.pending && !x.isRecurringPending && (
                               <>
-                                <button onClick={() => startEditExpense(x)} aria-label="Edit" className="icon-btn">
-                                  <Pencil size={17} />
-                                </button>
                                 <button onClick={() => removeExpense(x.id)} aria-label="Delete" className="icon-btn danger">
                                   <Trash2 size={17} />
                                 </button>
