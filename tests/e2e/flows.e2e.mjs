@@ -494,6 +494,25 @@ test("home: big everyday buttons, card grid, and hiding cards", async ({ page })
   await expect(page.getByRole("button", { name: /Save/ }).first()).toBeVisible();
 });
 
+test("transactions: summary, search, category chips, tap a row to change it", async ({ page }) => {
+  await page.goto("/transactions");
+  await expect(page.getByText("Balance available")).toBeVisible();
+  await expect(page.getByRole("button", { name: "I spent" })).toBeVisible();
+  await page.getByRole("button", { name: "I got money" }).click();
+  await expect(page.getByPlaceholder("Amount (₹)")).toBeVisible();
+  await page.getByRole("button", { name: "Cancel" }).first().click();
+
+  await page.getByLabel("Search entries").fill("swiggy");
+  await expect(page.getByText(/\d+ matches · ₹/)).toBeVisible();
+  await page.getByLabel("Search entries").fill("no such thing");
+  await expect(page.getByText("No entries match.")).toBeVisible();
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(page.getByLabel("Search entries")).toHaveValue("");
+
+  await page.getByRole("button", { name: /^Change Swiggy dinner/ }).first().click();
+  await expect(page.getByRole("dialog", { name: "Edit expense" })).toBeVisible();
+});
+
 test("computer screens: side menu with the studio link", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto("/");
