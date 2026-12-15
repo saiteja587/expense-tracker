@@ -468,6 +468,32 @@ test("channel extras: formats, hooks, hashtag sets, Reel, rhythm, public page, c
   await expect(page.getByText("Foxtrot")).toBeVisible();
 });
 
+test("home: big everyday buttons, card grid, and hiding cards", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("button", { name: "I spent" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "I got money" })).toBeVisible();
+  const things = page.getByRole("region", { name: "Your things" });
+  await expect(things.getByRole("link", { name: /^Movies / })).toBeVisible();
+  // Today's entries are near the top now (logged by the first test).
+  await expect(page.getByRole("region", { name: "Today's entries" }).getByText("Swiggy dinner")).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit Home" }).click();
+  await page.getByRole("checkbox", { name: "Movies" }).uncheck();
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(things.getByRole("link", { name: /^Movies / })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "I spent" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Your things" }).getByRole("link", { name: /^Movies / })).toHaveCount(0);
+
+  // Bring it back so later tests see the normal Home.
+  await page.getByRole("button", { name: "Edit Home" }).click();
+  await page.getByRole("checkbox", { name: "Movies" }).check();
+  await expect(page.getByRole("region", { name: "Your things" }).getByRole("link", { name: /^Movies / })).toBeVisible();
+
+  await page.getByRole("button", { name: "I spent" }).click();
+  await expect(page.getByRole("button", { name: /Save/ }).first()).toBeVisible();
+});
+
 test("computer screens: side menu with the studio link", async ({ page }) => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.goto("/");
